@@ -5,6 +5,15 @@
 $typeLabel = ucfirst($type);
 $session = \App\Core\Application::getInstance()->make(\App\Core\Session::class);
 $csrf = $session->csrfToken();
+// Where this type's screens live (1.3.1). App-registered types are served at
+// /admin/content/{type}; building "/admin/{type}s" here sent every link and
+// form on their list (New, Edit, Trash, bulk actions…) to a 404. The
+// controller passes its own basePath(); the fallback covers views rendered
+// without it.
+$__area = $base . (isset($area) && is_string($area) && $area !== ''
+    ? $area
+    : (in_array($type, ['post', 'page', 'template'], true) ? '/admin/' . $type . 's' : '/admin/content/' . rawurlencode((string) $type)));
+$__areaAttr = htmlspecialchars($__area, ENT_QUOTES);
 ?>
 
 <div class="flex items-center justify-between mb-5 flex-wrap gap-3">
@@ -16,15 +25,15 @@ $csrf = $session->csrfToken();
         <?php /* All / Trash: the core segmented control (1.2.115; was a one-off
                   bordered group with a solid-blue active tab). */ ?>
         <nav class="bh-seg" aria-label="Show">
-            <a href="<?= $base ?>/admin/<?= $type ?>s"<?= empty($trashed) ? ' aria-current="page"' : '' ?>>All</a>
-            <a href="<?= $base ?>/admin/<?= $type ?>s?view=trash"<?= !empty($trashed) ? ' aria-current="page"' : '' ?>>
+            <a href="<?= $__areaAttr ?>"<?= empty($trashed) ? ' aria-current="page"' : '' ?>>All</a>
+            <a href="<?= $__areaAttr ?>?view=trash"<?= !empty($trashed) ? ' aria-current="page"' : '' ?>>
                 <?= icon('trash', 'w-4 h-4') ?>Trash<?= ($trashCount ?? 0) > 0 ? ' (' . (int)$trashCount . ')' : '' ?>
             </a>
         </nav>
         <?php if (!empty($trashed) && ($trashCount ?? 0) > 0 && !empty($canEmptyTrash)): ?>
         <?php // Everyone's trashed items, so only for delete_others_* (1.2.122). The
               // layout turns the confirm() into the admin's own danger dialog. ?>
-        <form method="POST" action="<?= $base ?>/admin/<?= $type ?>s/empty-trash" class="inline"
+        <form method="POST" action="<?= $__areaAttr ?>/empty-trash" class="inline"
               onsubmit="return confirm('<?= htmlspecialchars(sprintf('Delete all %d %s in the trash permanently? This cannot be undone.', (int) $trashCount, strtolower($typeLabel) . ((int) $trashCount === 1 ? '' : 's')), ENT_QUOTES) ?>')">
             <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrf) ?>">
             <button type="submit" class="bh-btn bh-btn--danger">
@@ -33,7 +42,7 @@ $csrf = $session->csrfToken();
         </form>
         <?php endif; ?>
         <?php if (empty($trashed)): ?>
-        <a href="<?= $base ?>/admin/<?= $type ?>s/create" class="bh-btn bh-btn--primary">
+        <a href="<?= $__areaAttr ?>/create" class="bh-btn bh-btn--primary">
             <?= icon('plus', 'w-4 h-4') ?> New <?= $typeLabel ?>
         </a>
         <?php endif; ?>
@@ -51,7 +60,7 @@ if ($__useDataTable && !empty($trashed)):
     // item has no editor, so no Edit link.
     $this->include('partials.datatable', [
         'tableKey'     => $__trashTables[$type],
-        'bulkEndpoint' => $base . '/admin/' . $type . 's/bulk',
+        'bulkEndpoint' => $__area . '/bulk',
         'editBase'     => '',
     ]);
 elseif ($__useDataTable):
@@ -59,8 +68,8 @@ elseif ($__useDataTable):
     $__tableKey = ['post' => 'content.posts', 'page' => 'content.pages', 'template' => 'content.templates'][$type] ?? \App\Services\Table\TypeTableProvider::keyFor($type);
     $this->include('partials.datatable', [
         'tableKey'     => $__tableKey,
-        'bulkEndpoint' => $base . '/admin/' . $type . 's/bulk',
-        'editBase'     => $base . '/admin/' . $type . 's/{id}/edit',
+        'bulkEndpoint' => $__area . '/bulk',
+        'editBase'     => $__area . '/{id}/edit',
     ]);
 else:
 ?>
@@ -100,7 +109,7 @@ else:
         <?php
             $__noun = strtolower($typeLabel);
             $__filtered = !empty($search) || !empty($status);
-            $__clear = $base . '/admin/' . $type . 's' . (!empty($trashed) ? '?view=trash' : '');
+            $__clear = $__area . (!empty($trashed) ? '?view=trash' : '');
         ?>
         <div class="bh-empty">
             <span class="bh-empty__icon"><?= icon(!empty($trashed) ? 'trash' : ($__filtered ? 'magnifying-glass' : 'document-text')) ?></span>
@@ -113,14 +122,14 @@ else:
             <p class="bh-empty__text"><?= ucfirst($__noun) ?>s you move to the trash appear here, until you restore or delete them.</p>
             <?php else: ?>
             <p class="bh-empty__title">No <?= $__noun ?>s yet</p>
-            <p class="bh-empty__text"><?= $__noun === 'page' ? 'Pages hold content that stays put, like About or Contact.' : 'Write your first post to get started.' ?></p>
-            <div class="bh-empty__actions"><a href="<?= $base ?>/admin/<?= $type ?>s/create" class="bh-btn bh-btn--primary"><?= icon('plus', 'w-4 h-4') ?> New <?= $__noun ?></a></div>
+            <p class="bh-empty__text"><?= $__noun === 'page' ? 'Pages hold content that stays put, like About or Contact.' : ($__noun === 'post' ? 'Write your first post to get started.' : 'Add your first ' . htmlspecialchars($__noun) . ' to get started.') ?></p>
+            <div class="bh-empty__actions"><a href="<?= $__areaAttr ?>/create" class="bh-btn bh-btn--primary"><?= icon('plus', 'w-4 h-4') ?> New <?= $__noun ?></a></div>
             <?php endif; ?>
         </div>
     <?php else: ?>
     <!-- Bulk actions bar (checkboxes reference this form via the form="" attribute,
          so per-row delete forms stay valid HTML) -->
-    <form id="bh-bulk-form" method="POST" action="<?= $base ?>/admin/<?= $type ?>s/bulk"
+    <form id="bh-bulk-form" method="POST" action="<?= $__areaAttr ?>/bulk"
           class="flex items-center gap-2 px-5 py-3 border-b border-slate-200 bg-slate-50">
         <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrf) ?>">
         <select name="bulk_action" id="bh-bulk-action" class="bh-select bh-select--auto bh-select--sm">
@@ -158,7 +167,7 @@ else:
                     <?php if (!empty($trashed)): ?>
                     <span class="font-medium text-slate-500"><?= htmlspecialchars($post['title']) ?></span>
                     <?php else: ?>
-                    <a href="<?= $base ?>/admin/<?= $type ?>s/<?= $post['id'] ?>/edit" class="font-medium text-slate-900 hover:text-blue-600">
+                    <a href="<?= $__areaAttr ?>/<?= $post['id'] ?>/edit" class="font-medium text-slate-900 hover:text-blue-600">
                         <?= htmlspecialchars($post['title']) ?>
                     </a>
                     <?php endif; ?>
@@ -177,20 +186,20 @@ else:
                 <td class="px-5 py-3 text-right">
                     <div class="inline-flex items-center gap-1">
                         <?php if (!empty($trashed)): ?>
-                        <form method="POST" action="<?= $base ?>/admin/<?= $type ?>s/<?= $post['id'] ?>/restore" class="inline">
+                        <form method="POST" action="<?= $__areaAttr ?>/<?= $post['id'] ?>/restore" class="inline">
                             <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrf) ?>">
                             <button type="submit" class="p-2 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded" title="Restore">
                                 <?= icon('arrow-uturn-left', 'w-4 h-4') ?>
                             </button>
                         </form>
-                        <form method="POST" action="<?= $base ?>/admin/<?= $type ?>s/<?= $post['id'] ?>/force-delete" class="inline" onsubmit="return confirm('Permanently delete this <?= strtolower($typeLabel) ?>? This cannot be undone.')">
+                        <form method="POST" action="<?= $__areaAttr ?>/<?= $post['id'] ?>/force-delete" class="inline" onsubmit="return confirm('Permanently delete this <?= strtolower($typeLabel) ?>? This cannot be undone.')">
                             <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrf) ?>">
                             <button type="submit" class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded" title="Delete permanently">
                                 <?= icon('x-mark', 'w-4 h-4') ?>
                             </button>
                         </form>
                         <?php else: ?>
-                        <a href="<?= $base ?>/admin/<?= $type ?>s/<?= $post['id'] ?>/edit" class="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded">
+                        <a href="<?= $__areaAttr ?>/<?= $post['id'] ?>/edit" class="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded">
                             <?= icon('pencil', 'w-4 h-4') ?>
                         </a>
                         <?php if ($post['status'] === 'published'): ?>
@@ -198,7 +207,7 @@ else:
                             <?= icon('eye', 'w-4 h-4') ?>
                         </a>
                         <?php endif; ?>
-                        <form method="POST" action="<?= $base ?>/admin/<?= $type ?>s/<?= $post['id'] ?>/delete" class="inline" onsubmit="return confirm('Move this <?= strtolower($typeLabel) ?> to trash?')">
+                        <form method="POST" action="<?= $__areaAttr ?>/<?= $post['id'] ?>/delete" class="inline" onsubmit="return confirm('Move this <?= strtolower($typeLabel) ?> to trash?')">
                             <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrf) ?>">
                             <button type="submit" class="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded" title="Move to trash">
                                 <?= icon('trash', 'w-4 h-4') ?>

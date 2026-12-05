@@ -89,6 +89,12 @@ categories. In the editor every taxonomy of a type is a panel of checkboxes;
 Core's category and tag pages also list a type's items when the type takes
 `category` or `tag`.
 
+From 1.3.1 the terms of every public taxonomy with a `rewrite` prefix are in
+`/sitemap-terms.xml` at `/{rewrite}/{term}`, once at least one published item
+of a public type uses the term. A non-public taxonomy, or one registered with
+`'rewrite' => false`, has no term pages and isn't listed. An app that added
+its own sitemap of term pages through `sitemap.index` can drop it.
+
 ## Custom fields
 
 `registerFields($type, $fields, $group)` declares a group of fields for a

@@ -74,6 +74,9 @@ class PostController extends Controller
             'status' => $status,
             'sort' => $sort,
             'type' => $this->type,
+            // The list builds every link from this (1.3.1): app types live
+            // under /admin/content/{type}, not /admin/{type}s.
+            'area' => $this->basePath(),
             'trashed' => $trashed,
             'trashCount' => $posts->trashedCount($this->type),
             // Empty trash removes everyone's items, so it needs delete_others_* (1.2.122).

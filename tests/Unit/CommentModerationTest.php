@@ -32,8 +32,9 @@ test('comments: every data table bulk endpoint on an admin screen is a registere
             if (trim($expr) === "''") continue;           // a table without a bulk form
             // Expand the two shapes used: $base . '/admin/comments/bulk' and $base . '/admin/' . $type . 's/bulk'.
             // 1.2.123: the taxonomy screen's is '/admin/taxonomies/' . $slug . '/bulk'.
-            $paths = str_contains($expr, '$type')
-                ? ['/admin/posts/bulk', '/admin/pages/bulk']
+            // 1.3.1: the posts list builds from $__area, which is also /admin/content/{type} for app types.
+            $paths = str_contains($expr, '$type') || str_contains($expr, '$__area')
+                ? ['/admin/posts/bulk', '/admin/pages/bulk', '/admin/content/{type}/bulk']
                 : (str_contains($expr, "'/admin/taxonomies/'") ? ['/admin/taxonomies/{taxonomy}/bulk']
                 : [preg_replace("#^.*?'(/admin/[^']+)'.*$#", '$1', $expr)]);
             foreach ($paths as $p) {

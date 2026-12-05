@@ -20,7 +20,9 @@ use App\Services\TaxonomyService;
  * /sitemap.xml is a sitemap index. It lists:
  *   /sitemap-content-1.xml, -2, …  published content of every type (and the home
  *                                   page in the first), PAGE_SIZE per file;
- *   /sitemap-terms.xml              categories and tags that have content;
+ *   /sitemap-terms.xml              term archives of every public taxonomy
+ *                                   (core's and apps') that have published
+ *                                   content, at their own addresses (1.3.1);
  *   /sitemap-authors.xml            author archives, when they are on.
  *
  * Before 1.2.76 it was one file capped at 2,000 entries, so a larger site
@@ -105,7 +107,12 @@ class SitemapController extends Controller
             if (!isset($starts[$n - 1])) return Response::make('Not found', 404);
             return $this->cached('content-' . $n, fn() => $this->contentFile($n, $starts));
         }
-        if ($name === 'terms') return $this->cached('terms', fn() => $this->termsFile());
+        if ($name === 'terms') {
+            // Keyed by the registered taxonomies, so switching an app on or off
+            // changes the file at once rather than after CACHE_TTL.
+            $tax = $this->termTaxonomies();
+            return $this->cached('terms.' . md5((string) json_encode($tax)), fn() => $this->termsFile($tax));
+        }
         if ($name === 'authors' && $this->authorsOn()) return $this->cached('authors', fn() => $this->authorsFile());
         return Response::make('Not found', 404);
     }
@@ -118,7 +125,7 @@ class SitemapController extends Controller
      * published row was listed, templates and non-public types included,
      * each at an address that answered 404.
      */
-    private function typeSql(): string
+    private function typeSql(string $column = 'type'): string
     {
         $types = ['post', 'page'];
         try {
@@ -127,7 +134,7 @@ class SitemapController extends Controller
         } catch (\Throwable) {}
         // Type keys are [a-z0-9_-] (PostTypeRegistry), so they can be quoted inline.
         $types = array_filter($types, fn($t) => (bool) preg_match('/^[a-z0-9_-]+$/', $t));
-        return "type IN ('" . implode("','", $types) . "')";
+        return "{$column} IN ('" . implode("','", $types) . "')";
     }
 
     /**
@@ -214,19 +221,68 @@ class SitemapController extends Controller
         return $out;
     }
 
-    private function termsFile(): string
+    /**
+     * Taxonomies whose terms have public pages: core's category and tag and
+     * every app taxonomy that is public with a URL prefix, slug => prefix.
+     *
+     * Before 1.3.1 the terms file listed category and tag only, so the terms
+     * of an app's taxonomies (project categories, frameworks, event types…)
+     * never reached the sitemap, and the address was always /{taxonomy}/{slug},
+     * which is wrong for a taxonomy with its own prefix.
+     *
+     * @return array<string,string>
+     */
+    private function termTaxonomies(): array
+    {
+        $out = ['category' => 'category', 'tag' => 'tag'];
+        try {
+            $reg = $this->app->make(\App\Services\TaxonomyRegistry::class);
+            foreach ($reg->all() as $slug => $t) {
+                $slug = (string) $slug;
+                if (!preg_match('/^[a-z][a-z0-9_-]{0,59}$/', $slug)) continue;
+                $url = $reg->termUrl($slug, 'x');
+                if ($url === '') { unset($out[$slug]); continue; }
+                $out[$slug] = trim(substr($url, 0, -2), '/');
+            }
+        } catch (\Throwable) {
+            // Core's two still have their pages.
+        }
+        ksort($out);
+        return $out;
+    }
+
+    /**
+     * One entry per term with at least one published item of a public type,
+     * most-used first, with the date of its latest item.
+     *
+     * Counted here rather than read from terms.count, which also counts
+     * drafts, scheduled and trashed items: a term holding only drafts was
+     * listed, and its page was empty.
+     *
+     * @param array<string,string> $taxonomies slug => URL prefix
+     */
+    private function termsFile(array $taxonomies): string
     {
         $o = $this->origin();
         $xml = self::open();
+        if ($taxonomies === []) return $xml . '</urlset>';
+        // Keys passed termTaxonomies()' pattern, so they can be quoted inline.
+        $in = "'" . implode("','", array_keys($taxonomies)) . "'";
         $rows = $this->db()->select(
-            "SELECT t.slug, tax.slug AS taxonomy FROM {terms} t
-               JOIN {taxonomies} tax ON tax.id = t.taxonomy_id AND tax.slug IN ('category', 'tag')
-              WHERE t.count > 0
-              ORDER BY t.count DESC, t.id
+            "SELECT t.slug, tax.slug AS taxonomy, MAX(p.updated_at) AS lastmod, COUNT(*) AS n
+               FROM {terms} t
+               JOIN {taxonomies} tax ON tax.id = t.taxonomy_id AND tax.slug IN ({$in})
+               JOIN {post_term} pt ON pt.term_id = t.id
+               JOIN {posts} p ON p.id = pt.post_id
+                AND p.status = 'published' AND p.deleted_at IS NULL AND " . $this->typeSql('p.type') . "
+              GROUP BY t.id, t.slug, tax.slug
+              ORDER BY n DESC, t.id
               LIMIT " . self::PAGE_SIZE
         );
         foreach ($rows as $t) {
-            $xml .= self::url($o . '/' . $t['taxonomy'] . '/' . rawurlencode((string) $t['slug']), null, 'weekly', '0.6');
+            $prefix = $taxonomies[(string) $t['taxonomy']] ?? '';
+            if ($prefix === '') continue;
+            $xml .= self::url($o . '/' . $prefix . '/' . rawurlencode((string) $t['slug']), $t['lastmod'] ?? null, 'weekly', '0.6');
         }
         return $xml . '</urlset>';
     }
