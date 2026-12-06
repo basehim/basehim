@@ -119,11 +119,9 @@ final class AiAccessService
     /** https://example.com (plus the install's base path), no trailing slash. */
     public function origin(): string
     {
-        $https = \App\Core\Request::serverIsSecure();
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? 'localhost');
-        $host = preg_replace('/[^A-Za-z0-9.:\-\[\]]/', '', $host) ?: 'localhost';
-        $base = defined('BASEHIM_BASE') ? (string) BASEHIM_BASE : '';
-        return ($https ? 'https' : 'http') . '://' . $host . $base;
+        // 1.3.2: robots.txt's Sitemap line, llms.txt and the catalog name the
+        // verified canonical origin, not whichever host was asked.
+        return \App\Services\CanonicalOrigin::forPublicUrls();
     }
 
     /** The host name without port, as an ARD publisher segment: [A-Za-z0-9.-]+ */

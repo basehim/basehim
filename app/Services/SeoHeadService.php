@@ -802,15 +802,18 @@ final class SeoHeadService
         return defined('BASEHIM_BASE') ? rtrim((string) BASEHIM_BASE, '/') : '';
     }
 
+    /**
+     * Scheme + host for every absolute URL in the head. From 1.3.2 the
+     * site's verified canonical origin, not the request's Host: before, the
+     * bare domain, a cPanel alias or the server IP each named itself as the
+     * canonical address. Without a base path: absolute() and currentUrl()
+     * add the path, which already carries it.
+     */
     private function origin(): string
     {
-        $https = \App\Core\Request::serverIsSecure();
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-        if ($host === '' || !preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) {
-            $app = (string) (\App\Core\Env::get('APP_URL', '') ?? '');
-            return rtrim((string) preg_replace('#^(https?://[^/]+).*$#i', '$1', $app), '/');
-        }
-        return ($https ? 'https' : 'http') . '://' . $host;
+        $o = \App\Services\CanonicalOrigin::forPublicUrls();
+        $base = $this->base();
+        return $base !== '' && str_ends_with($o, $base) ? substr($o, 0, -strlen($base)) : $o;
     }
 
     private function absolute(string $url): string
@@ -825,6 +828,9 @@ final class SeoHeadService
     {
         $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
         if ($path === '') $path = '/';
+        // The router serves /projects/ as /projects; the canonical names the
+        // one form (1.3.2), or every archive had two canonical addresses.
+        if ($path !== '/' && str_ends_with($path, '/')) $path = rtrim($path, '/') ?: '/';
         return $this->origin() . $path . ($page > 1 ? '?page=' . $page : '');
     }
 }

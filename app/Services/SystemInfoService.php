@@ -99,7 +99,41 @@ class SystemInfoService
         $checks[] = $this->check('HTTPS', $https ? 'pass' : 'warn',
             $https ? 'Secure connection' : 'Not using HTTPS');
 
+        // Preferred address (1.3.2): is one chosen, does it answer, and are
+        // the .htaccess rules still the ones Basehim wrote?
+        try {
+            $checks[] = $this->preferredAddressCheck();
+        } catch (\Throwable) {
+        }
+
         return $checks;
+    }
+
+    private function preferredAddressCheck(): array
+    {
+        $settings = \App\Core\Application::getInstance()->make(\App\Services\SettingService::class);
+        $pref = (string) $settings->get('permalinks', 'canonical_host', 'none');
+        $force = (bool) $settings->get('permalinks', 'force_https', false);
+        $fix = 'Settings → Permalinks';
+        if ($pref === 'none') {
+            return $this->check('Preferred address', 'warn', 'None chosen',
+                'Choose with or without www in ' . $fix . ' so search engines see one address (skip this if your host or CDN already redirects).');
+        }
+        $check = \App\Services\CanonicalOrigin::check();
+        $host = (string) ($check['host'] ?? '');
+        if (($check['state'] ?? '') === 'failed') {
+            return $this->check('Preferred address', 'warn', 'Not reachable: ' . $host,
+                'Make sure the address points to this site, then save ' . $fix . ' again.');
+        }
+        $drift = \App\Core\Application::getInstance()->make(\App\Services\HtaccessService::class)->drift($pref, $force);
+        if (in_array($drift['state'], ['missing', 'different', 'stale'], true)) {
+            return $this->check('Preferred address', 'warn', '.htaccess rules ' . ($drift['state'] === 'missing' ? 'missing' : 'out of date'),
+                'Save ' . $fix . ' to rewrite them.');
+        }
+        if (($check['state'] ?? '') !== 'ok') {
+            return $this->check('Preferred address', 'warn', 'Not checked yet', 'Save ' . $fix . ' to check it.');
+        }
+        return $this->check('Preferred address', 'pass', $host);
     }
 
     public function phpInfo(): array

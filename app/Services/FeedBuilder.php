@@ -55,14 +55,12 @@ final class FeedBuilder
      */
     public static function requestOrigin(): string
     {
-        $https = \App\Core\Request::serverIsSecure();
-        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-        if ($host === '' || !preg_match('/^[A-Za-z0-9.\-]+(:\d+)?$/', $host)) {
-            $app = (string) (\App\Core\Env::get('APP_URL', '') ?? '');
-            $origin = rtrim((string) preg_replace('#^(https?://[^/]+).*$#i', '$1', $app), '/');
-            return $origin !== '' ? $origin : 'http://localhost';
-        }
-        return ($https ? 'https' : 'http') . '://' . $host;
+        // 1.3.2: the verified canonical origin, as for canonical tags; the
+        // request's own origin until it is verified. Without the base path,
+        // as before (callers add it).
+        $o = \App\Services\CanonicalOrigin::forPublicUrls();
+        $base = defined('BASEHIM_BASE') ? rtrim((string) BASEHIM_BASE, '/') : '';
+        return $base !== '' && str_ends_with($o, $base) ? substr($o, 0, -strlen($base)) : $o;
     }
 
     // ------------------------------------------------------------------

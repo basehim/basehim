@@ -147,12 +147,20 @@ class SettingController extends Controller
         if ($tab === 'permalinks') {
             /** @var \App\Services\HtaccessService $ht */
             $ht = $this->app->make(\App\Services\HtaccessService::class);
+            $prefHost = (string) $settings->get('permalinks', 'canonical_host', 'none');
+            $prefHttps = (bool) $settings->get('permalinks', 'force_https', false);
             $extra['htaccess'] = $ht->status();
-            $extra['htaccessBlock'] = $ht->buildBlock(
-                (string) $settings->get('permalinks', 'canonical_host', 'none'),
-                (bool) $settings->get('permalinks', 'force_https', false)
-            );
-            $extra['currentHost'] = $_SERVER['HTTP_HOST'] ?? '';
+            $extra['htaccessBlock'] = $ht->buildBlock($prefHost, $prefHttps);
+            // 1.3.2: whether the rules in .htaccess still match the saved
+            // choice (cPanel and other tools rewrite the file), and whether
+            // the preferred address answered Basehim's own check.
+            $extra['htaccessDrift'] = $ht->drift($prefHost, $prefHttps);
+            $extra['canonicalCheck'] = \App\Services\CanonicalOrigin::check();
+            // Show the choices against the site's own address (APP_URL), not
+            // whichever alias this admin page happened to be opened on.
+            $cfg = \App\Services\CanonicalOrigin::compute(
+                (string) (\App\Core\Env::get('APP_URL', '') ?? ''), 'none', false);
+            $extra['currentHost'] = $cfg['host'] ?? ($_SERVER['HTTP_HOST'] ?? '');
         }
         if ($tab === 'ai') {
             /** @var \App\Services\AiAccessService $agents */

@@ -680,6 +680,26 @@ final class Router
             return;
         }
 
+        // One canonical host (1.3.2): a public page requested on any other
+        // host (a cPanel alias, the bare or www form, the server's IP) gets
+        // one 301 to the verified canonical origin. Also answers the probe
+        // that verification sends. The admin, AJAX, API and MCP are exempt.
+        try {
+            $canonical = \App\Services\CanonicalHost::handle($request, $path);
+        } catch (\Throwable) {
+            $canonical = null;
+        }
+        if ($canonical !== null) {
+            $this->emit($canonical);
+            return;
+        }
+        // The check itself runs on an administrator's page view, once, never
+        // on a visitor's: it makes one request to the site's own address.
+        if ($method === 'GET' && ($path === '/admin' || str_starts_with($path, '/admin/'))
+            && !str_starts_with($path, '/admin/login') && !empty($_COOKIE)) {
+            \App\Services\CanonicalHost::verifyIfDue();
+        }
+
         $table = $this->table()['routes'];
         $this->logRejected();
 

@@ -59,7 +59,8 @@ test('1.3.1: the terms sitemap reads taxonomies from the registry, not a fixed l
 
 test('1.3.1: the version, its changelog and notes', function () {
     $root = r131u_root();
-    assert_contains("define('BASEHIM_VERSION', '1.3.1');", (string) file_get_contents($root . '/index.php'));
+    // Later patches on the 1.3 line move the version on (1.3.2).
+    assert_true((bool) preg_match("/define\\('BASEHIM_VERSION', '1\\.3\\.([1-9]\\d*)'\\);/", (string) file_get_contents($root . '/index.php')), 'a 1.3.x patch version');
     assert_true(is_file($root . '/docs/changelog/CHANGELOG-1.3.1.md'), 'changelog');
     assert_true(is_file($root . '/docs/changelog/RELEASE-NOTES-1.3.1.md'), 'release notes');
     assert_contains('| 1.3.1 |', (string) file_get_contents($root . '/CHANGELOG.md'));

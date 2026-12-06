@@ -206,6 +206,44 @@ final class HtaccessService
             $block === '' ? 'The redirect rules were removed.' : 'The redirect rules were saved.'];
     }
 
+    /**
+     * Do the rules in .htaccess still match the saved choice? (1.3.2)
+     *
+     * Settings are saved first and the file written second, and nothing read
+     * the file back afterwards: a block removed by hand, by a host's panel or
+     * by a manual upload of a release left the screen saying "with www"
+     * while every host served the site. Now the screen and System → Health
+     * say so.
+     *
+     * state: in_sync | missing (rules wanted, no block) | different (block
+     * differs from what the choice writes) | stale (no rules wanted, a block
+     * is there) | none (nothing wanted, nothing there) | no_file.
+     *
+     * @return array{state:string, expected:string, present:string}
+     */
+    public function drift(string $host, bool $forceHttps): array
+    {
+        $expected = $this->buildBlock($host, $forceHttps);
+        $path = $this->path();
+        if (!is_file($path)) {
+            return ['state' => $expected === '' ? 'none' : 'no_file', 'expected' => $expected, 'present' => ''];
+        }
+        $content = (string) @file_get_contents($path);
+        $present = '';
+        if (preg_match('/' . preg_quote(self::BEGIN, '/') . '.*?' . preg_quote(self::END, '/') . '/s', $content, $m)) {
+            $present = $m[0];
+        }
+        $norm = static fn(string $t): string => trim((string) preg_replace('/[ \t]+$/m', '', str_replace("\r\n", "\n", $t)));
+        $state = match (true) {
+            $expected === '' && $present === '' => 'none',
+            $expected === ''                    => 'stale',
+            $present === ''                     => 'missing',
+            $norm($expected) === $norm($present) => 'in_sync',
+            default                             => 'different',
+        };
+        return ['state' => $state, 'expected' => $expected, 'present' => $present];
+    }
+
     /** Swap the managed block, leaving everything else exactly as it was. */
     private function replaceBlock(string $content, string $block): string
     {

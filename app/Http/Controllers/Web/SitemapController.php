@@ -332,6 +332,11 @@ class SitemapController extends Controller
     private function origin(): string
     {
         $base = defined('BASEHIM_BASE') ? (string) BASEHIM_BASE : '';
+        // 1.3.2: the verified canonical origin (with or without www, as
+        // chosen on Permalinks), the same one the canonical tags name.
+        if (\App\Services\CanonicalOrigin::verified()) {
+            return \App\Services\CanonicalOrigin::forPublicUrls();
+        }
         $app = trim((string) (Env::get('APP_URL', '') ?? ''));
         if (preg_match('#^(https?://[A-Za-z0-9.\-]+(?::\d+)?)#i', $app, $m)) {
             $host = strtolower((string) parse_url($m[1], PHP_URL_HOST));

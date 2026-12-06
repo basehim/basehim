@@ -384,8 +384,19 @@ final class SettingsSaver
         $verify = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? '') . (defined('BASEHIM_BASE') ? BASEHIM_BASE : '') . '/';
 
         $result = $ht->apply($host, $https, filter_var($verify, FILTER_VALIDATE_URL) ? $verify : null);
+
+        // Check the preferred address again (1.3.2): Basehim redirects other
+        // hosts to it only once it is verified to serve this site.
+        $check = '';
+        try {
+            $c = \App\Services\CanonicalHost::verify();
+            if ($host !== 'none' && ($c['state'] ?? '') === 'failed') {
+                $check = ' The preferred address could not be verified, so Basehim is not redirecting other hosts to it yet: ' . ($c['detail'] ?? '');
+            }
+        } catch (\Throwable) {}
+
         return $result['ok']
-            ? self::result(true, 'success', 'Permalink settings saved. ' . $result['message'])
+            ? self::result(true, $check === '' ? 'success' : 'warning', 'Permalink settings saved. ' . $result['message'] . $check)
             // Not an error state for the settings themselves — they saved.
             : self::result(true, 'error', 'Settings saved, but the .htaccess file was not changed: ' . $result['message']);
     }

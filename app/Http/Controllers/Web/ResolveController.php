@@ -53,12 +53,12 @@ class ResolveController extends Controller
         } elseif ($structure === 'category') {
             // Pages live at /{slug}; posts must use /{cat}/{post-slug}.
             if ($row && $row['type'] === 'post') {
-                return Response::redirect(Helpers::postUrl($row), 302);
+                return Response::redirect(Helpers::postUrl($row), $isPreview ? 302 : 301);   // 1.3.2: a published post's address moved for good
             }
         } else {
             // 'pretty': only pages live at /{slug}
             if ($row && $row['type'] === 'post') {
-                return Response::redirect(Helpers::postUrl($row), 302);
+                return Response::redirect(Helpers::postUrl($row), $isPreview ? 302 : 301);   // 1.3.2: a published post's address moved for good
             }
         }
 
