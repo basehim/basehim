@@ -75,6 +75,8 @@ class ApiKeyService
         'menus:write'      => 'Manage navigation menus',
         'themes:read'      => 'Read themes and theme options',
         'themes:write'     => 'Switch the theme and change theme options',
+        'redirects:read'   => 'Read redirects (tools a redirect app adds)',
+        'redirects:write'  => 'Manage redirects (tools a redirect app adds)',
     ];
 
     public function __construct(private Database $db) {}

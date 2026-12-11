@@ -60,6 +60,8 @@ and a long list invites clicking through without reading.
 | `comments.moderate` | medium | Approve, spam, trash, delete |
 | `terms.read` / `terms.write` | low / medium | Read / manage taxonomies |
 | `menus.read` / `menus.write` | low / medium | Read / manage navigation |
+| `redirects.read` / `redirects.write` | low / medium | Read rules and settings / manage the app's own redirect rules (1.4.0) |
+| `redirects.manage` | high | Every rule on the site, the old addresses core keeps, redirect settings and the `.htaccess` rules: for a redirect manager app (1.4.0) |
 | `settings.read` | medium | View site-wide configuration |
 | `settings.write` | high | Change site-wide configuration |
 | `mail.send` | high | Send email from the site address |

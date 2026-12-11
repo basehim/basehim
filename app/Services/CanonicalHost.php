@@ -69,6 +69,11 @@ final class CanonicalHost
 
         $reqHost = self::requestHost();
         if ($reqHost === '' || $reqHost === $c['host']) return null;
+        // "Other addresses: allow" (1.4.0, set by a redirect app): a site
+        // served on several domains on purpose; only the www / bare form
+        // of its own name is redirected.
+        $bare = (string) preg_replace('/^www\./', '', (string) $c['host']);
+        if ($reqHost !== $bare && $reqHost !== 'www.' . $bare && self::otherHostsAllowed()) return null;
         // A developer reaching a copy at localhost or a .test name is not a
         // visitor on the wrong host.
         if (CanonicalOrigin::isLocal($reqHost) && !filter_var(trim($reqHost, '[]'), FILTER_VALIDATE_IP)) return null;
@@ -77,6 +82,11 @@ final class CanonicalHost
         if ($uri === '' || $uri[0] !== '/' || str_starts_with($uri, '//') || preg_match('/[\x00-\x1f\x7f]/', $uri)) {
             $uri = '/';
         }
+        // The path is normalized in the same hop (1.4.0): a wrong host and
+        // a trailing slash are one redirect, not two.
+        try {
+            $uri = \App\Core\Application::getInstance()->make(\App\Services\Redirects\RedirectEngine::class)->normalizeUri($uri);
+        } catch (\Throwable) {}
         $r = new Response('', 301, ['Location' => $c['origin'] . $uri]);
         $r->header('X-Redirect-By', 'Basehim');
         return $r;
@@ -201,6 +211,15 @@ final class CanonicalHost
         $h = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? '')));
         if (!preg_match('/^(\[[0-9a-f:.]+\]|[a-z0-9.\-]+)(:\d+)?$/', $h)) return '';
         return rtrim((string) preg_replace('/:\d+$/', '', $h), '.');
+    }
+
+    private static function otherHostsAllowed(): bool
+    {
+        try {
+            return (string) self::settings()->get('redirects', 'other_hosts', 'redirect') === 'allow';
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     private static function pref(): string

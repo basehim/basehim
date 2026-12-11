@@ -253,6 +253,8 @@ const BASEHIM_TABLES = [
     // migrations and auth_remember_tokens were missing until 1.2.43: a retried
     // install kept the first attempt's migration records and then added a
     // second set. idempotency_keys, post_views and rate_limits since 1.2.98.
+    // redirects and url_history since 1.4.0.
+    'redirects', 'url_history',
     'migrations', 'auth_remember_tokens', 'search_index', 'idempotency_keys', 'post_views', 'rate_limits',
     'mcp_oauth_tokens', 'mcp_oauth_codes', 'mcp_oauth_clients',
     'activity_log', 'user_activity_log', 'notifications', 'refresh_tokens',

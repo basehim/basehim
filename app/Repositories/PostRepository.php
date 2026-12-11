@@ -786,11 +786,13 @@ class PostRepository
         try {
             $this->db->execute(
                 "UPDATE {terms} t
-                   JOIN (SELECT pt.term_id, COUNT(*) AS n
+                   JOIN (SELECT pt.term_id, COUNT(*) AS n,
+                                SUM(p.status = 'published' AND p.deleted_at IS NULL) AS pub
                            FROM {post_term} pt JOIN {posts} p ON p.id = pt.post_id
                           WHERE {$where}
                           GROUP BY pt.term_id) d ON d.term_id = t.id
-                    SET t.count = GREATEST(0, t.count - d.n)",
+                    SET t.count = GREATEST(0, t.count - d.n),
+                        t.published_count = GREATEST(0, t.published_count - d.pub)",
                 $params
             );
         } catch (\Throwable) {
@@ -928,7 +930,10 @@ class PostRepository
         if (!$ids) return;
         $in = implode(',', $ids);   // positive integers only
         $this->db->execute(
-            "UPDATE {terms} t SET t.count = (SELECT COUNT(*) FROM {post_term} pt WHERE pt.term_id = t.id) WHERE t.id IN ({$in})"
+            "UPDATE {terms} t SET t.count = (SELECT COUNT(*) FROM {post_term} pt WHERE pt.term_id = t.id),
+                    t.published_count = (SELECT COUNT(*) FROM {post_term} pt JOIN {posts} p ON p.id = pt.post_id
+                                          WHERE pt.term_id = t.id AND p.status = 'published' AND p.deleted_at IS NULL)
+              WHERE t.id IN ({$in})"
         );
     }
 

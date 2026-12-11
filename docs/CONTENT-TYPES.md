@@ -57,6 +57,8 @@ and `_` and becomes `posts.type`. `post` and `page` are core's.
 | `searchable` | `public` | Whether published items appear in site search |
 | `menu` | `true` | `false` hides it from the sidebar; a string names the sidebar section |
 | `capability_type` | `post` | Capability family: `edit_posts`, `publish_posts` … |
+| `schema` | `Article` | The schema.org type of one item in the page's JSON-LD (1.4.0): `SoftwareSourceCode`, `Event`, `Recipe`, `Product`, … (`PostTypeRegistry::SCHEMA_TYPES`), or `none` for no item node. Filter `seo.jsonld.type` to decide per item |
+| `breadcrumb` | archive | The breadcrumb's middle steps (1.4.0): a taxonomy key (Home › Projects › its first term › item), `false` for Home › item, or `['archive' => bool, 'taxonomy' => key]` |
 
 A prefix that is one of core's paths (`admin`, `api`, `posts`, `page`,
 `category`, `tag`, `search`, …) or another type's is refused: the type then
@@ -67,6 +69,12 @@ URL routes for types are tried **after** apps' own routes and before the
 whose slug is a type's prefix moves to `/page/{slug}`, as for any route.
 
 Item slugs are unique within their type.
+
+When an item's address changes (its slug, or the type's `rewrite` prefix in a
+new version of the app), the old address keeps working: Basehim remembers it
+and answers one 301 to the new one (1.4.0, REDIRECTS.md). A changed prefix
+becomes one prefix rule, `/old/*` → `/new`, made the first time an
+administrator opens the admin after the change.
 
 ## Taxonomies
 
@@ -88,6 +96,11 @@ categories. In the editor every taxonomy of a type is a panel of checkboxes;
 
 Core's category and tag pages also list a type's items when the type takes
 `category` or `tag`.
+
+Each term has two counts (1.4.0): `count`, every item it is attached to
+(drafts and the trash included: what the admin's "In use" means), and
+`published_count`, the items a visitor can open. Show `published_count` on
+the site.
 
 From 1.3.1 the terms of every public taxonomy with a `rewrite` prefix are in
 `/sitemap-terms.xml` at `/{rewrite}/{term}`, once at least one published item

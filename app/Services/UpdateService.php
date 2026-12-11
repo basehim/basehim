@@ -595,11 +595,11 @@ class UpdateService
         if (!@mkdir($dir, 0755, true)) { $zip->close(); return null; }
 
         // Mirror extractOver()'s wrapper-folder detection so paths line up.
-        $prefix = $this->wrapperPrefix($zip);
+        $prefix = self::releaseRoot($zip) ?? $this->wrapperPrefix($zip);
         $saved = 0;
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $name = (string) $zip->getNameIndex($i);
-            if (str_ends_with($name, '/')) continue;
+            if (str_ends_with($name, '/') || self::isJunkEntry($name)) continue;
             $rel = self::entryPath($name, $prefix);
             if ($rel === null) continue;
             $live = BASEHIM_ROOT . '/' . $rel;
@@ -670,13 +670,37 @@ class UpdateService
     {
         $zip = new \ZipArchive();
         if ($zip->open($zipPath) !== true) return null;
-        $src = $zip->getFromName('index.php');
-        if ($src === false) {
-            $top = explode('/', trim((string) $zip->getNameIndex(0), '/'))[0] ?? '';
-            $src = $top !== '' ? $zip->getFromName($top . '/index.php') : false;
-        }
+        $root = self::releaseRoot($zip);
+        $src = $root !== null ? $zip->getFromName($root . 'index.php') : false;
         $zip->close();
         return is_string($src) && preg_match("/define\('BASEHIM_VERSION',\s*'([^']+)'\)/", $src, $m) ? $m[1] : null;
+    }
+
+    /**
+     * Where a release's files start inside a zip (1.4.0, BH-26): '' when
+     * index.php is at the root, 'folder/' when it is in one wrapper folder,
+     * null when neither. Junk a zip tool adds (__MACOSX/, .DS_Store,
+     * Thumbs.db) is ignored wherever it comes in the list; until 1.4.0 only
+     * the first entry was looked at, so a zip made on a Mac, whose first
+     * entry is __MACOSX/, was refused as "not a Basehim release".
+     */
+    public static function releaseRoot(\ZipArchive $zip): ?string
+    {
+        if ($zip->locateName('index.php') !== false) return '';
+        $found = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $n = str_replace('\\', '/', (string) $zip->getNameIndex($i));
+            if (self::isJunkEntry($n)) continue;
+            if (preg_match('#^([^/]+)/index\.php$#', $n, $m)) $found[$m[1]] = true;
+        }
+        return count($found) === 1 ? (string) array_key_first($found) . '/' : null;
+    }
+
+    /** macOS and Windows leftovers that are never part of a release. */
+    public static function isJunkEntry(string $name): bool
+    {
+        $name = str_replace('\\', '/', $name);
+        return str_starts_with($name, '__MACOSX/') || preg_match('#(^|/)(\.DS_Store|Thumbs\.db|desktop\.ini)$#i', $name) === 1;
     }
 
     /** Detect a single top-level wrapper folder inside a release zip. */
@@ -685,6 +709,7 @@ class UpdateService
         $tops = [];
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $n = (string) $zip->getNameIndex($i);
+            if (self::isJunkEntry($n)) continue;
             $slash = strpos($n, '/');
             $tops[$slash === false ? $n : substr($n, 0, $slash)] = true;
             if (count($tops) > 1) break;
@@ -898,23 +923,20 @@ class UpdateService
         $zip = new \ZipArchive();
         if ($zip->open($zipPath) !== true) return 'Could not open the update package.';
 
-        // Detect a single top-level wrapper folder.
-        $prefix = '';
-        if ($zip->locateName('index.php') === false) {
-            $first = (string) $zip->getNameIndex(0);
-            $top = explode('/', trim($first, '/'))[0] ?? '';
-            if ($top !== '' && $zip->locateName($top . '/index.php') !== false) {
-                $prefix = $top . '/';
-            } else {
-                $zip->close();
-                return 'The package does not look like a Basehim release (no index.php found).';
-            }
+        // Index.php at the root, or in one wrapper folder (1.4.0: found
+        // anywhere in the list, and zip-tool junk ignored).
+        $prefix = self::releaseRoot($zip);
+        if ($prefix === null) {
+            $zip->close();
+            return 'The package does not look like a Basehim release (no index.php found).';
         }
 
         $root = rtrim(BASEHIM_ROOT, '/');
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $name = (string) $zip->getNameIndex($i);
-            if (str_ends_with($name, '/')) continue;
+            if (str_ends_with($name, '/') || self::isJunkEntry($name)) continue;
+            // Only the release's own files: nothing beside the wrapper folder.
+            if ($prefix !== '' && !str_starts_with(str_replace('\\', '/', $name), $prefix)) continue;
             // Normalised and checked (zip-slip, protected paths) in one place.
             $rel = self::entryPath($name, $prefix);
             if ($rel === null) continue;

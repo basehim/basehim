@@ -455,6 +455,12 @@ final class Application
             }
         } catch (\Throwable) {}
 
+        // Old addresses (1.4.0): record a published item's address when it
+        // changes or goes to the trash, before any app's listeners run.
+        try {
+            $this->make(\App\Services\Redirects\UrlHistory::class)->register($this->make(HookRegistry::class));
+        } catch (\Throwable) {}
+
         try {
             $this->make(\App\Services\AppService::class)->bootActive($this);
         } catch (\Throwable $e) {
@@ -503,6 +509,10 @@ final class Application
             // BH Search (1.2.92): build the search index in the background, a few
             // seconds per sweep, and retry anything that failed to index.
             $scheduler->core('search-index', 60, fn() => $this->make(\App\Core\Search\SearchManager::class)->build(8.0));
+            // Redirects (1.4.0): hit counts are buffered and written here;
+            // the server rules are checked once a day.
+            $scheduler->core('redirect-hits', 300, fn() => $this->make(\App\Services\Redirects\RedirectService::class)->flushHits());
+            $scheduler->core('redirect-check', 86400, fn() => $this->make(\App\Services\Redirects\RedirectMaintenance::class)->daily());
         } catch (\Throwable) {}
     }
 

@@ -109,7 +109,9 @@ class TaxonomyService
         if (!empty($payload)) {
             $this->repo->updateTerm($id, $payload);
         }
-        $this->hooks->doAction('term.updated', $this->repo->findTerm($id));
+        // The term before the change rides along (1.4.0), so a renamed
+        // term's old address can be remembered.
+        $this->hooks->doAction('term.updated', $this->repo->findTerm($id), $existing);
         return true;
     }
 

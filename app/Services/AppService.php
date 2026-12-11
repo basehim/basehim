@@ -682,6 +682,13 @@ class AppService
                 ->make(\App\Services\SchedulerService::class)->forgetApp($slug);
         } catch (\Throwable) {}
 
+        // Its redirect rules too (1.4.0); they stopped matching when it was
+        // switched off.
+        try {
+            \App\Core\Application::getInstance()
+                ->make(\App\Services\Redirects\RedirectService::class)->removeOwned($slug);
+        } catch (\Throwable) {}
+
         // Remove DB row.
         $this->db->delete('apps', ['slug' => $slug]);
         $this->guard()?->released($slug, forget: true);

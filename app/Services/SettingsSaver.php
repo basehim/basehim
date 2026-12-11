@@ -123,6 +123,63 @@ final class SettingsSaver
         }
     }
 
+    /**
+     * Every setting a Settings screen shows, with the value it shows (1.4.0,
+     * BH-8): stored values and, for fields never saved, the default the
+     * screen falls back to. Read from the screen as it renders, so it can't
+     * drift from what a person sees. Passwords and list fields are left out.
+     *
+     * @return array<string,string> name => value; [] when the tab has no screen
+     */
+    public function screenValues(string $tab, ?array $user = null): array
+    {
+        if (!isset(self::TABS[$tab])) return [];
+        try {
+            if ($user !== null && !$this->app->has('auth.user')) $this->app->instance('auth.user', $user);
+            $page = (new \App\Http\Controllers\Admin\SettingController())->sectionPage($tab);
+        } catch (\Throwable) {
+            return [];
+        }
+        $base = preg_quote('/admin/settings/' . $tab, '#');
+        if (!preg_match('#<form\b[^>]*action="[^"]*' . $base . '"[^>]*>.*?</form>#s', $page, $m)) return [];
+        $dom = new \DOMDocument();
+        $prev = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="utf-8"?><html><body>' . $m[0] . '</body></html>');
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+        $out = [];
+        foreach ($dom->getElementsByTagName('input') as $el) {
+            $name = $el->getAttribute('name');
+            if ($name === '' || $name === '_csrf' || str_contains($name, '[')) continue;
+            $type = strtolower($el->getAttribute('type') ?: 'text');
+            if ($type === 'password' || $type === 'file' || $type === 'submit' || $type === 'button') continue;
+            if ($type === 'checkbox' || $type === 'radio') {
+                if ($el->hasAttribute('checked')) $out[$name] = $el->getAttribute('value') !== '' ? $el->getAttribute('value') : '1';
+                elseif ($type === 'checkbox' && !isset($out[$name])) $out[$name] = '0';
+                continue;
+            }
+            // A hidden "0" before a checkbox is the off value; the box decides.
+            if ($type === 'hidden' && isset($out[$name])) continue;
+            $out[$name] = $el->getAttribute('value');
+        }
+        foreach ($dom->getElementsByTagName('select') as $el) {
+            $name = $el->getAttribute('name');
+            if ($name === '' || str_contains($name, '[')) continue;
+            $val = null;
+            foreach ($el->getElementsByTagName('option') as $o) {
+                if ($val === null) $val = $o->getAttribute('value');
+                if ($o->hasAttribute('selected')) { $val = $o->getAttribute('value'); break; }
+            }
+            $out[$name] = (string) $val;
+        }
+        foreach ($dom->getElementsByTagName('textarea') as $el) {
+            $name = $el->getAttribute('name');
+            if ($name === '' || str_contains($name, '[')) continue;
+            $out[$name] = $el->textContent;
+        }
+        return $out;
+    }
+
     /** Security (1.2.90): HSTS and the Content-Security-Policy mode; nothing else is stored. */
     private function security(array $in): array
     {
@@ -366,39 +423,56 @@ final class SettingsSaver
      */
     private function permalinks(array $in): array
     {
-        $host = (string) ($in['canonical_host'] ?? 'none');
-        if (!in_array($host, ['none', 'www', 'root'], true)) $host = 'none';
-        $https = (bool) ($in['force_https'] ?? false);
-
         $this->settings->set('permalinks', 'structure', (string) ($in['structure'] ?? 'pretty'));
+        // The site address is changed only when it is sent (1.4.0), so a
+        // call that sets the structure alone (MCP update_settings) leaves it
+        // be. The screen always sends both (the HTTPS switch sends 0 when off).
+        if (array_key_exists('canonical_host', $in) || array_key_exists('force_https', $in)) {
+            $r = $this->siteAddress($in);
+            return self::result(true, $r['type'], 'Permalink settings saved. ' . $r['message']);
+        }
+        return self::result(true, 'success', 'Permalink settings saved.');
+    }
+
+    /** Store www/HTTPS, write the server rules (auto mode), check the address. */
+    private function siteAddress(array $in): array
+    {
+        $host = (string) ($in['canonical_host'] ?? $this->settings->get('permalinks', 'canonical_host', 'none'));
+        if (!in_array($host, ['none', 'www', 'root'], true)) $host = 'none';
+        $https = array_key_exists('force_https', $in) ? !empty($in['force_https']) : (bool) $this->settings->get('permalinks', 'force_https', false);
         $this->settings->set('permalinks', 'canonical_host', $host);
         $this->settings->set('permalinks', 'force_https', $https);
 
         /** @var HtaccessService $ht */
         $ht = $this->app->make(HtaccessService::class);
-
-        // The URL to check afterwards. Redirect rules are exactly the kind of
-        // change that can take a site down, so it is fetched before the
-        // operator is told everything went well.
-        $scheme = \App\Core\Request::serverIsSecure() ? 'https' : 'http';
-        $verify = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? '') . (defined('BASEHIM_BASE') ? BASEHIM_BASE : '') . '/';
-
-        $result = $ht->apply($host, $https, filter_var($verify, FILTER_VALIDATE_URL) ? $verify : null);
+        $mode = (string) $this->settings->get('redirects', 'server_rules', 'auto');
+        $msg = '';
+        $type = 'success';
+        if ($mode === 'auto') {
+            // Fetched afterwards: redirect rules are exactly the kind of change
+            // that can take a site down, so the site is checked before the
+            // operator is told everything went well.
+            $scheme = \App\Core\Request::serverIsSecure() ? 'https' : 'http';
+            $verify = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? '') . (defined('BASEHIM_BASE') ? BASEHIM_BASE : '') . '/';
+            $result = $ht->apply($host, $https, filter_var($verify, FILTER_VALIDATE_URL) ? $verify : null);
+            $msg = $result['message'];
+            if (!$result['ok']) { $type = 'error'; $msg = 'The .htaccess file was not changed: ' . $msg; }
+        } else {
+            $msg = $mode === 'manual'
+                ? '.htaccess is left alone (a redirect app set "show the rules"): copy them from this page.'
+                : 'Server rules are off (set by a redirect app): Basehim redirects in PHP only.';
+        }
 
         // Check the preferred address again (1.3.2): Basehim redirects other
         // hosts to it only once it is verified to serve this site.
-        $check = '';
         try {
             $c = \App\Services\CanonicalHost::verify();
             if ($host !== 'none' && ($c['state'] ?? '') === 'failed') {
-                $check = ' The preferred address could not be verified, so Basehim is not redirecting other hosts to it yet: ' . ($c['detail'] ?? '');
+                $msg .= ' The preferred address could not be verified, so Basehim is not redirecting other hosts to it yet: ' . ($c['detail'] ?? '');
+                if ($type === 'success') $type = 'warning';
             }
         } catch (\Throwable) {}
-
-        return $result['ok']
-            ? self::result(true, $check === '' ? 'success' : 'warning', 'Permalink settings saved. ' . $result['message'] . $check)
-            // Not an error state for the settings themselves — they saved.
-            : self::result(true, 'error', 'Settings saved, but the .htaccess file was not changed: ' . $result['message']);
+        return ['type' => $type, 'message' => trim($msg)];
     }
 
     /**

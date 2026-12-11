@@ -29,7 +29,7 @@ $choice = static function (string $name, string $value, bool $checked, string $t
                     <?= $choice('structure', 'category', $struct === 'category', 'Category and post name', 'Posts use <code>/electronics/sample-post</code> (primary category, then the post). Pages use <code>/sample-page</code>.') ?>
                     <?= $choice('structure', 'flat', $struct === 'flat', 'Post name only', 'Posts and pages both live at <code>/sample-name</code>, without the <code>/posts/</code> prefix.') ?>
                 </div>
-                <div class="bh-note bh-note--warn mt-3"><?= icon('exclamation-triangle', 'w-4 h-4') ?><span>Changing this changes every post's address. Links from search engines and other sites to the old addresses may stop working.</span></div>
+                <div class="bh-note bh-note--warn mt-3"><?= icon('exclamation-triangle', 'w-4 h-4') ?><span>Changing this changes every post's address. The old addresses keep working: each answers one permanent redirect to the new one, so links and search rankings carry over.</span></div>
             </div>
         <?= bh_set_card_close() ?>
 
@@ -43,7 +43,7 @@ $choice = static function (string $name, string $value, bool $checked, string $t
                     <?= $choice('canonical_host', 'root', $host === 'root', 'Without <code>www</code>', 'www.' . bh_set_e($bare) . ' &rarr; <strong class="font-medium text-slate-700">' . bh_set_e($bare) . '</strong>') ?>
                 </div>
             </div>
-            <?= bh_set_toggle('force_https', $https, 'Always use HTTPS', 'Redirects <code>http://</code> to <code>https://</code>. Switch this on only once a certificate is installed and working, or the site becomes unreachable. The rule understands proxies, so it will not loop behind Cloudflare.', ['hidden0' => false]) ?>
+            <?= bh_set_toggle('force_https', $https, 'Always use HTTPS', 'Redirects <code>http://</code> to <code>https://</code>. Switch this on only once a certificate is installed and working, or the site becomes unreachable. The rule understands proxies, so it will not loop behind Cloudflare.') ?>
             <div data-settings-live="htaccess">
             <?php
             $driftState = (string) ($drift['state'] ?? 'none');
@@ -67,6 +67,10 @@ $choice = static function (string $name, string $value, bool $checked, string $t
                     <div class="bh-note bh-note--warn"><?= icon('exclamation-triangle', 'w-4 h-4') ?><span><code>.htaccess</code> still has Basehim redirect rules from an earlier choice. Save this page to remove them.</span></div>
                 <?php endif; ?>
                 </div>
+            <?php endif; ?>
+            <?php $__mode = (string) ($serverRules ?? 'auto'); ?>
+            <?php if ($__mode !== 'auto'): ?>
+                <div class="bh-set-card__block"><div class="bh-note"><?= icon('information-circle', 'w-4 h-4') ?><span><?= $__mode === 'manual' ? 'A redirect app is set to leave <code>.htaccess</code> alone: paste the rules below into the server configuration yourself.' : 'A redirect app has switched the server rules off: Basehim redirects in PHP only.' ?></span></div></div>
             <?php endif; ?>
             <?php if (!$ht['exists'] || !$ht['writable'] || !empty($htaccessBlock)): ?>
                 <div class="bh-set-card__block grid gap-3">

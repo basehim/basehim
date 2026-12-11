@@ -55,6 +55,17 @@ final class HtaccessService
     /**
      * Build the rules for the chosen preferences.
      *
+     * 1.4.0: one hop. The canonical host is written in literally (from
+     * APP_URL and the www choice, CanonicalOrigin::compute()), so "any host
+     * that isn't it" covers cPanel aliases, the server's IP and two-part
+     * names (example.com.pk) alike, and both rules send the visitor straight
+     * to the final address: http://example.com/x is one 301 to
+     * https://www.example.com/x, not two. ACME challenges are never
+     * redirected, so certificates keep renewing.
+     *
+     * Without a public APP_URL host (a local copy, a port) the older generic
+     * rules are written instead.
+     *
      * Returns '' when nothing is wanted, which is how the block gets removed.
      */
     public function buildBlock(string $host, bool $forceHttps): string
@@ -64,24 +75,68 @@ final class HtaccessService
         $wantNoWww  = $host === 'root';
         if (!$forceHttps && !$wantWww && !$wantNoWww) return '';
 
+        $app = '';
+        try { $app = (string) (\App\Core\Env::get('APP_URL', '') ?? ''); } catch (\Throwable) {}
+        $c = CanonicalOrigin::compute($app, $host, $forceHttps);
+        if ($c['host'] !== null) {
+            return $this->literalBlock((string) $c['host'], (string) $c['scheme'], $wantWww || $wantNoWww, $forceHttps);
+        }
+        return $this->genericBlock($wantWww, $wantNoWww, $forceHttps);
+    }
+
+    /** The 1.4.0 rules: the canonical host written in, every variant one hop. */
+    private function literalBlock(string $canonical, string $scheme, bool $hostRule, bool $forceHttps): string
+    {
+        $q = preg_quote($canonical, null);
+        $target = $scheme . '://' . $canonical . '%{REQUEST_URI}';
+        $allow = (string) $this->settings->get('redirects', 'other_hosts', 'redirect') === 'allow';
+        $bare = preg_replace('/^www\./', '', $canonical) ?? $canonical;
+
+        $lines = [self::BEGIN,
+            '# Managed by Basehim (Settings → Permalinks). Anything written between these',
+            '# markers is replaced when those settings are saved; rules outside them are',
+            '# never touched.',
+            '<IfModule mod_rewrite.c>',
+            '    RewriteEngine On',
+            '    # Certificates renew over plain HTTP on any host: never redirected.',
+            '    RewriteRule ^\.well-known/acme-challenge/ - [L]',
+            ''];
+        if ($hostRule) {
+            if ($allow) {
+                $lines[] = '    # The other form of this name (www / bare): straight to the final address.';
+                $lines[] = '    RewriteCond %{HTTP_HOST} !^' . $q . '$ [NC]';
+                $lines[] = '    RewriteCond %{HTTP_HOST} ^(www\.)?' . preg_quote($bare, null) . '$ [NC]';
+            } else {
+                $lines[] = '    # Any host that is not ' . $canonical . ' (the bare or www form, a hosting';
+                $lines[] = '    # alias, the server\'s IP): straight to the final address.';
+                $lines[] = '    RewriteCond %{HTTP_HOST} !^' . $q . '$ [NC]';
+            }
+            $lines[] = '    RewriteRule ^ ' . $target . ' [R=301,L,NE]';
+            $lines[] = '';
+        }
+        if ($forceHttps) {
+            $lines[] = '    # Plain HTTP (and not HTTPS behind a proxy): the same final address.';
+            $lines[] = '    RewriteCond %{HTTPS} !=on';
+            $lines[] = '    RewriteCond %{HTTP:X-Forwarded-Proto} !=https';
+            $lines[] = '    RewriteCond %{HTTP:X-Forwarded-SSL} !=on';
+            $lines[] = '    RewriteRule ^ ' . ($hostRule ? 'https://' . $canonical . '%{REQUEST_URI}' : 'https://%{HTTP_HOST}%{REQUEST_URI}') . ' [R=301,L,NE]';
+        }
+        $lines[] = '</IfModule>';
+        $lines[] = self::END;
+        return implode("\n", $lines);
+    }
+
+    /** Before 1.4.0, and still without a public APP_URL: rules that read the host. */
+    private function genericBlock(bool $wantWww, bool $wantNoWww, bool $forceHttps): string
+    {
         $lines = [];
         $lines[] = self::BEGIN;
-        $lines[] = '# Managed by Basehim. Edit the Permalinks settings screen rather than';
-        $lines[] = '# this block: anything written here is replaced when those are saved.';
+        $lines[] = '# Managed by Basehim. Edit Settings → Permalinks rather than this block:';
+        $lines[] = '# anything written here is replaced when those are saved.';
         $lines[] = '# Rules outside the BEGIN/END markers are never touched.';
         $lines[] = '';
-
         if ($wantWww || $wantNoWww) {
-            /*
-             * The host rules need to know whether to send the visitor to http or
-             * https, and hard-coding either is wrong: hard-coding https breaks a
-             * site not yet on a certificate, hard-coding http throws away a
-             * secure connection. So the scheme is captured into an environment
-             * variable first and the host rules use that.
-             */
             $lines[] = '<IfModule mod_rewrite.c>';
-            $lines[] = '    # Remember the scheme the visitor actually used, so the host rules';
-            $lines[] = '    # below can redirect without changing it.';
             $lines[] = '    RewriteEngine On';
             $lines[] = '    RewriteRule ^ - [E=BH_PROTO:http]';
             $lines[] = '    RewriteCond %{HTTPS} =on [OR]';
@@ -91,51 +146,56 @@ final class HtaccessService
             $lines[] = '</IfModule>';
             $lines[] = '';
         }
-
         $lines[] = '<IfModule mod_rewrite.c>';
         $lines[] = '    RewriteEngine On';
-        $lines[] = '';
-
+        $lines[] = '    RewriteRule ^\.well-known/acme-challenge/ - [L]';
         if ($forceHttps) {
-            $lines[] = '    # Redirect to HTTPS.';
-            $lines[] = '    #';
-            $lines[] = '    # Three conditions, not one. Behind Cloudflare or a load balancer the';
-            $lines[] = '    # connection to Apache really is plain HTTP, so testing %{HTTPS} alone';
-            $lines[] = '    # redirects a request that already arrived over HTTPS — and redirects it';
-            $lines[] = '    # to itself, forever. The forwarded headers say what the visitor used.';
             $lines[] = '    RewriteCond %{HTTPS} !=on';
             $lines[] = '    RewriteCond %{HTTP:X-Forwarded-Proto} !=https';
             $lines[] = '    RewriteCond %{HTTP:X-Forwarded-SSL} !=on';
             $lines[] = '    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]';
-            $lines[] = '';
         }
-
         if ($wantWww) {
-            $lines[] = '    # Add www.';
-            $lines[] = '    #';
-            $lines[] = '    # Only for a name that has exactly one dot: "example.com" gets the www,';
-            $lines[] = '    # "sub.example.com" does not, or every subdomain would be rewritten into';
-            $lines[] = '    # a hostname that does not exist. localhost and bare IPs are left alone';
-            $lines[] = '    # for the same reason.';
             $lines[] = '    RewriteCond %{HTTP_HOST} !^www\\. [NC]';
             $lines[] = '    RewriteCond %{HTTP_HOST} ^[^.]+\\.[^.]+$ [NC]';
             $lines[] = '    RewriteCond %{HTTP_HOST} !^localhost [NC]';
             $lines[] = '    RewriteCond %{HTTP_HOST} !^\\d+\\.\\d+\\.\\d+\\.\\d+$';
             $lines[] = '    RewriteRule ^ %{ENV:BH_PROTO}://www.%{HTTP_HOST}%{REQUEST_URI} [R=301,L]';
-            $lines[] = '';
         }
-
         if ($wantNoWww) {
-            $lines[] = '    # Remove www.';
             $lines[] = '    RewriteCond %{HTTP_HOST} ^www\\.(.+)$ [NC]';
             $lines[] = '    RewriteRule ^ %{ENV:BH_PROTO}://%1%{REQUEST_URI} [R=301,L]';
-            $lines[] = '';
         }
-
         $lines[] = '</IfModule>';
         $lines[] = self::END;
-
         return implode("\n", $lines);
+    }
+
+    /**
+     * Once after the 1.4.0 update (RedirectMaintenance): rewrite Basehim's
+     * block in the new one-hop form, when the site has one and the file can
+     * be written. Same safety as apply(): backup, atomic write, probe,
+     * restore on failure. Lines outside the markers are never moved.
+     *
+     * @return string 'updated' | 'already' | 'none' (no rules wanted) | 'manual' | 'unwritable' | 'failed'
+     */
+    public function upgrade(): string
+    {
+        $mode = (string) $this->settings->get('redirects', 'server_rules', 'auto');
+        if ($mode !== 'auto') return 'manual';
+        $pref = (string) $this->settings->get('permalinks', 'canonical_host', 'none');
+        $https = (bool) $this->settings->get('permalinks', 'force_https', false);
+        if ($this->buildBlock($pref, $https) === '') return 'none';
+        $st = $this->status();
+        if (!$st['exists'] || !$st['writable']) return 'unwritable';
+        if ($this->drift($pref, $https)['state'] === 'in_sync') return 'already';
+        $verify = null;
+        try {
+            $c = CanonicalOrigin::configured();
+            if ($c['origin'] !== null) $verify = $c['origin'] . '/';
+        } catch (\Throwable) {}
+        $r = $this->apply($pref, $https, $verify);
+        return $r['ok'] ? 'updated' : 'failed';
     }
 
     /**
@@ -266,6 +326,123 @@ final class HtaccessService
         return $block . "\n\n" . ltrim($content, "\n");
     }
 
+    // ── Early rules (1.4.0) ──────────────────────────────────────────────────
+
+    private const EARLY_BEGIN = '# BEGIN Basehim early rules';
+    private const EARLY_END   = '# END Basehim early rules';
+
+    /**
+     * Redirect rules that sit below Basehim's front controller and so never
+     * run: cPanel's Domains → Redirects appends its rules at the end of the
+     * file, after `RewriteRule ^(.*)$ index.php [QSA,L]`.
+     *
+     * @return list<array{line:int, text:string}> each rule with the RewriteCond lines above it
+     */
+    public function strandedRules(?string $content = null): array
+    {
+        $content ??= is_file($this->path()) ? (string) @file_get_contents($this->path()) : '';
+        $lines = preg_split('/\r\n|\n/', $content) ?: [];
+        $front = null;
+        foreach ($lines as $i => $l) {
+            if (preg_match('/^\s*RewriteRule\s+\S+\s+index\.php\b.*\[[^\]]*\bL\b/i', $l)) $front = $i;
+        }
+        if ($front === null) return [];
+        $out = [];
+        $inBlock = false;
+        $conds = [];
+        for ($i = $front + 1; $i < count($lines); $i++) {
+            $l = $lines[$i];
+            if (str_starts_with(trim($l), '# BEGIN Basehim')) $inBlock = true;
+            if (str_starts_with(trim($l), '# END Basehim')) { $inBlock = false; continue; }
+            if ($inBlock) continue;
+            if (preg_match('/^\s*RewriteCond\s/i', $l)) { $conds[] = $l; continue; }
+            $isRedirect = preg_match('/^\s*RewriteRule\s.*\[[^\]]*\bR(=\d+)?\b/i', $l)
+                || preg_match('/^\s*Redirect(Match|Permanent|Temp)?\s/i', $l);
+            if ($isRedirect) {
+                $out[] = ['line' => $i + 1 - count($conds), 'text' => implode("\n", array_merge($conds, [$l]))];
+            }
+            $conds = [];
+        }
+        return $out;
+    }
+
+    /**
+     * Move the stranded redirect rules into Basehim's early-rules block,
+     * above the front controller, so they run. Only on an administrator's
+     * click (a redirect app's Server screen); same backup and probe as apply().
+     *
+     * @return array{ok:bool, message:string, moved:int}
+     */
+    public function moveToEarly(?string $verifyUrl = null): array
+    {
+        $path = $this->path();
+        if (!is_file($path) || !is_writable($path)) return ['ok' => false, 'moved' => 0, 'message' => '.htaccess is missing or not writable.'];
+        $content = (string) file_get_contents($path);
+        $rules = $this->strandedRules($content);
+        if (!$rules) return ['ok' => true, 'moved' => 0, 'message' => 'There are no rules to move.'];
+
+        foreach ($rules as $r) {
+            $content = (string) preg_replace('/\n?' . preg_quote($r['text'], '/') . '/', '', $content, 1);
+        }
+        $body = implode("\n", array_map(static fn($r) => $r['text'], $rules));
+        $early = '';
+        if (preg_match('/' . preg_quote(self::EARLY_BEGIN, '/') . '\n(.*?)\n?' . preg_quote(self::EARLY_END, '/') . '/s', $content, $m)) {
+            $early = trim(str_replace(['<IfModule mod_rewrite.c>', '</IfModule>', '    RewriteEngine On'], '', $m[1]));
+            $content = (string) preg_replace('/\n?' . preg_quote(self::EARLY_BEGIN, '/') . '.*?' . preg_quote(self::EARLY_END, '/') . '\n?/s', "\n", $content);
+        }
+        $block = self::EARLY_BEGIN . "\n# Rules moved here by Basehim so they run before its front controller.\n<IfModule mod_rewrite.c>\n    RewriteEngine On\n"
+            . ($early !== '' ? $early . "\n" : '') . $body . "\n</IfModule>\n" . self::EARLY_END;
+        // Right after Basehim's canonical block, or at the very top.
+        if (str_contains($content, self::END)) {
+            $content = str_replace(self::END, self::END . "\n\n" . $block, $content);
+        } else {
+            $content = $block . "\n\n" . ltrim($content, "\n");
+        }
+        $r = $this->writeSafely($content, $verifyUrl);
+        return ['ok' => $r['ok'], 'moved' => $r['ok'] ? count($rules) : 0, 'message' => $r['ok'] ? count($rules) . ' rule(s) moved above the front controller.' : $r['message']];
+    }
+
+    /** Backup, atomic write, probe, restore: the steps apply() takes. */
+    private function writeSafely(string $updated, ?string $verifyUrl): array
+    {
+        $path = $this->path();
+        $backup = $path . '.bak-' . date('Ymd-His');
+        if (!@copy($path, $backup)) return ['ok' => false, 'message' => 'Could not write a backup beside .htaccess, so nothing has been changed.'];
+        $tmp = $path . '.tmp-' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmp, $updated) === false || !@rename($tmp, $path)) {
+            @unlink($tmp);
+            return ['ok' => false, 'message' => 'Could not write .htaccess. The original is untouched.'];
+        }
+        if ($verifyUrl !== null) {
+            $code = $this->probe($verifyUrl);
+            if ($code === 0 || $code >= 500) {
+                @copy($backup, $path);
+                return ['ok' => false, 'message' => 'The site stopped responding (' . ($code ?: 'no response') . '), so the previous .htaccess has been restored.'];
+            }
+        }
+        return ['ok' => true, 'message' => 'Saved.'];
+    }
+
+    /** The nginx equivalent of the block, to paste into a server { } block. */
+    public function nginxRules(string $host, bool $forceHttps): string
+    {
+        $app = '';
+        try { $app = (string) (\App\Core\Env::get('APP_URL', '') ?? ''); } catch (\Throwable) {}
+        $c = CanonicalOrigin::compute($app, $host, $forceHttps);
+        if ($c['host'] === null) return '# Set APP_URL to the site\'s public address first.';
+        $lines = ['# Basehim canonical URL (paste inside the site\'s server { } block)', 'location ^~ /.well-known/acme-challenge/ { try_files $uri =404; }'];
+        if (in_array($host, ['www', 'root'], true)) {
+            $lines[] = 'if ($host != "' . $c['host'] . '") { return 301 ' . $c['scheme'] . '://' . $c['host'] . '$request_uri; }';
+        }
+        if ($forceHttps) {
+            $lines[] = 'set $bh_https off;';
+            $lines[] = 'if ($http_x_forwarded_proto = "https") { set $bh_https on; }';
+            $lines[] = 'if ($https = "on") { set $bh_https on; }';
+            $lines[] = 'if ($bh_https != "on") { return 301 https://' . (in_array($host, ['www', 'root'], true) ? $c['host'] : '$host') . '$request_uri; }';
+        }
+        return implode("\n", $lines);
+    }
+
     private function probe(string $url): int
     {
         if (!function_exists('curl_init')) return -1;   // cannot check; do not judge
@@ -280,6 +457,8 @@ final class HtaccessService
         ]);
         curl_exec($c);
         $code = (int) curl_getinfo($c, CURLINFO_HTTP_CODE);
+        // A redirect loop is as broken as a 500 (1.4.0).
+        if (curl_errno($c) === 47) $code = 0;
         unset($c);   // frees the handle; the old explicit close is a no-op since PHP 8.0 and deprecated in 8.5 (BH-106)
         return $code;
     }

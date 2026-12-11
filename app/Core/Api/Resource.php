@@ -185,6 +185,21 @@ abstract class Resource
             // anonymous visitor, so it is not privileged information.
             'publicSettings' => null,
         ],
+        // 1.4.0. canonical() and test() only work out addresses.
+        'RedirectsApi' => [
+            'find' => 'redirects.read', 'all' => 'redirects.read', 'paginate' => 'redirects.read',
+            'history' => 'redirects.read', 'settings' => 'redirects.read',
+            'add' => 'redirects.write', 'update' => 'redirects.write', 'delete' => 'redirects.write',
+            'gone' => 'redirects.write', 'forObject' => 'redirects.write', 'removeOwned' => 'redirects.write',
+            // Every rule on the site, old addresses, settings, .htaccess.
+            'save' => 'redirects.manage', 'remove' => 'redirects.manage', 'enable' => 'redirects.manage',
+            'oldAddresses' => 'redirects.manage', 'oldAddress' => 'redirects.manage', 'forgetOldAddress' => 'redirects.manage',
+            'saveSettings' => 'redirects.manage', 'server' => 'redirects.manage',
+            'reapplyServerRules' => 'redirects.manage', 'moveStrandedRules' => 'redirects.manage',
+            'canonical' => null, 'test' => null,
+        ],
+        // 1.4.0. An app's own tables: its own screen, no permission.
+        'TablesApi' => [],
         'MailApi' => [
             'send' => 'mail.send', 'sendTemplate' => 'mail.send',
             'lastError' => null, 'config' => null,

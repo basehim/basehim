@@ -112,6 +112,7 @@ final class McpOAuthService
         'settings:read', 'settings:write',
         'menus:read', 'menus:write',
         'themes:read', 'themes:write',
+        'redirects:read', 'redirects:write',
         'users:read',
     ];
 

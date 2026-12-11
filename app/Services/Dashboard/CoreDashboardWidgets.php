@@ -216,6 +216,27 @@ final class CoreDashboardWidgets
                         'tone' => 'violet', 'icon' => 'document', 'trend' => self::growth($c['total'], $c['recent']),
                         'chart' => self::statusSplit($c)];
         }
+        // App content types (1.4.0, BH-4): a site whose main content is an
+        // app's type (projects, events) saw almost nothing here before.
+        try {
+            $types = \App\Core\Application::getInstance()->make(\App\Services\PostTypeRegistry::class);
+            foreach ($types->custom() as $slug => $def) {
+                if (!$ctx->can($types->capability($slug, 'edit'))) continue;
+                $all = $ctx->can($types->capability($slug, 'edit_others'));
+                $c = self::statusCounts($db, $slug, $all ? null : $uid, $since);
+                $label = (string) ($def['label'] ?? ucfirst($slug));
+                $items[] = [
+                    'label' => $all ? $label : 'Your ' . strtolower($label),
+                    'value' => $c['total'],
+                    'hint'  => sprintf('%s published · %s', number_format((int) ($c['published'] ?? 0)), self::plural((int) ($c['draft'] ?? 0), 'draft')),
+                    'href'  => $ctx->url($types->adminUrl($slug)),
+                    'tone'  => 'blue',
+                    'icon'  => preg_match('/^[a-z0-9-]{1,40}$/', (string) ($def['icon'] ?? '')) ? (string) $def['icon'] : 'document-text',
+                    'trend' => self::growth($c['total'], $c['recent']),
+                    'chart' => self::weeklyTrend($db, 'type:' . $slug, $all ? null : $uid, strtolower((string) ($def['singular'] ?? $slug))),
+                ];
+            }
+        } catch (\Throwable) {}
         if ($ctx->can('upload_media')) {
             $row = $db->selectOne('SELECT COUNT(*) AS c, COALESCE(SUM(file_size), 0) AS s, SUM(created_at >= :since) AS r FROM {media}', ['since' => $since]) ?? [];
             $items[] = ['label' => 'Media', 'value' => (int) ($row['c'] ?? 0),
@@ -284,17 +305,18 @@ final class CoreDashboardWidgets
      *
      * @return array{type:string,label:string,points:list<array{value:int,label:string}>}|null
      */
-    private static function weeklyTrend(Database $db, string $what, ?int $authorId): ?array
+    private static function weeklyTrend(Database $db, string $what, ?int $authorId, string $singular = 'post'): ?array
     {
         $now = time();
         $from = $now - self::TREND_WEEKS * 7 * 86400;
         $since = gmdate('Y-m-d H:i:s', $from);
-        if ($what === 'posts') {
+        if ($what === 'posts' || str_starts_with($what, 'type:')) {
+            $type = $what === 'posts' ? 'post' : substr($what, 5);
             $sql = "SELECT published_at AS at FROM {posts}
-                     WHERE type = 'post' AND status = 'published' AND deleted_at IS NULL AND published_at >= :since";
-            $params = ['since' => $since];
+                     WHERE type = :t AND status = 'published' AND deleted_at IS NULL AND published_at >= :since";
+            $params = ['since' => $since, 't' => $type];
             if ($authorId !== null) { $sql .= ' AND author_id = :a'; $params['a'] = $authorId; }
-            $noun = ['post published', 'posts published'];
+            $noun = [$singular . ' published', $singular . 's published'];
         } else {
             $sql = "SELECT created_at AS at FROM {comments} WHERE status IN ('approved','pending') AND created_at >= :since";
             $params = ['since' => $since];
@@ -307,7 +329,7 @@ final class CoreDashboardWidgets
             $i = self::TREND_WEEKS - 1 - intdiv($now - $t, 7 * 86400);
             if ($i >= 0) $counts[$i]++;
         }
-        $empty = $what === 'posts' ? 'No posts published in the last 12 weeks' : 'No comments in the last 12 weeks';
+        $empty = $what === 'comments' ? 'No comments in the last 12 weeks' : 'No ' . $noun[1] . ' in the last 12 weeks';
 
         $points = [];
         foreach ($counts as $i => $n) {
@@ -316,7 +338,7 @@ final class CoreDashboardWidgets
                 . number_format($n) . ' ' . $noun[$n === 1 ? 0 : 1]];
         }
         return [
-            'type'   => $what === 'posts' ? 'line' : 'bars',
+            'type'   => $what === 'comments' ? 'bars' : 'line',
             'label'  => ucfirst($noun[1]) . ' per week, last ' . self::TREND_WEEKS . ' weeks',
             'points' => $points,
             'empty'  => array_sum($counts) === 0 ? $empty : '',

@@ -146,6 +146,46 @@ class App extends \App\Core\App
         }
 
         $this->registerFixtureDashboardCards();
+        $this->registerFixtureTable();
+
+        // 1.4.0: core tells apps about 404s (Release140Test).
+        $this->addAction('route.not_found', function (string $path, $request, array $info): void {
+            if (str_starts_with($path, '/r140-')) $this->setSetting('last_404', json_encode(['path' => $path] + $info));
+        }, 10, 3);
+    }
+
+    /** An app's own Data Table (1.4.0) — tests/Integration/Release140Test.php. */
+    private function registerFixtureTable(): void
+    {
+        $provider = new class implements \App\Core\Table\TableProvider {
+            public function sortKeys(): array { return ['name_az']; }
+            public function filterKeys(): array { return ['tone']; }
+            public function query(\App\Core\Table\TableQuery $q): array
+            {
+                $rows = [
+                    ['id' => 1, 'name' => 'fixture-row-alpha', 'tone' => 'warm'],
+                    ['id' => 2, 'name' => 'fixture-row-beta', 'tone' => 'cool'],
+                    ['id' => 3, 'name' => 'fixture-row-gamma', 'tone' => 'warm'],
+                ];
+                $tone = $q->filters['tone'] ?? null;
+                if (is_string($tone) && $tone !== '') $rows = array_values(array_filter($rows, fn($r) => $r['tone'] === $tone));
+                if ((string) $q->search !== '') $rows = array_values(array_filter($rows, fn($r) => str_contains($r['name'], (string) $q->search)));
+                return ['data' => $rows, 'meta' => ['page' => 1, 'per_page' => $q->perPage, 'total' => count($rows), 'last_page' => 1]];
+            }
+        };
+        $this->api()->tables()->register('items', [
+            'label'    => 'Fixture items',
+            'provider' => $provider,
+            'columns'  => [
+                ['id' => 'name', 'label' => 'Name', 'render' => fn(array $r) => '<strong>' . htmlspecialchars($r['name'], ENT_QUOTES) . '</strong><script>window.fixtureXss=1</script>'],
+                ['id' => 'tone', 'label' => 'Tone', 'value' => 'tone', 'filter' => ['field' => 'tone', 'in' => ['warm', 'cool']]],
+            ],
+            'actions'  => [['id' => 'remove', 'label' => 'Remove', 'icon' => 'trash', 'danger' => true]],
+        ]);
+        // A bad one: refused, logged, and boot() carries on.
+        $this->api()->tables()->register('Bad Name', ['provider' => $provider, 'columns' => []]);
+        $this->adminGet('/ajax-fixture-table', fn() => \App\Core\Response::html(
+            $this->api()->tables()->render('items', ['bulkEndpoint' => '/admin/ajax-fixture/save'])));
     }
 
     /** Dashboard widgets (1.2.68) — tests/Integration/DashboardTest.php. */

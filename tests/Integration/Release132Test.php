@@ -161,7 +161,6 @@ test('1.3.2: Permalinks shows the check result and .htaccess drift; Health lists
         assert_contains('Only the <code>.htaccess</code> rules apply', $page->body);
         assert_contains('no public address to check', $page->body);
         assert_same('off', \App\Services\CanonicalOrigin::check()['state'] ?? null);
-        assert_contains('Show the rules for this choice', $page->body);
     });
     $sys = \App\Core\Application::getInstance()->make(\App\Services\SystemInfoService::class);
     $labels = array_column($sys->healthChecks(), 'label');

@@ -591,8 +591,20 @@ final class SeoHeadService
         if ($type === 'author' && ($person = $this->profilePerson($ctx)) !== null) {
             $nodes[] = $person;
         }
-        if ($on['article'] && $type === 'post' && $post) {
-            $art = ['@type' => 'BlogPosting', '@id' => $pageUrl . '#article', 'headline' => mb_substr((string) ($post['title'] ?? ''), 0, 110),
+        // The item's own type (1.4.0, BH-6): BlogPosting for posts, and
+        // what an app's content type declares ('schema', Article by
+        // default) for its items. Filter seo.jsonld.type to change it.
+        $artType = 'BlogPosting';
+        $typeDef = null;
+        if ($post && !in_array((string) ($post['type'] ?? 'post'), ['post', 'page'], true)) {
+            $typeDef = $this->typeDef((string) $post['type']);
+            $artType = (string) ($typeDef['schema'] ?? 'Article');
+        }
+        try {
+            $artType = (string) Application::getInstance()->make(\App\Core\HookRegistry::class)->applyFilters('seo.jsonld.type', $artType, $post, $ctx);
+        } catch (\Throwable) {}
+        if ($on['article'] && $type === 'post' && $post && $artType !== '' && $artType !== 'none') {
+            $art = ['@type' => $artType, '@id' => $pageUrl . '#article', 'headline' => mb_substr((string) ($post['title'] ?? ''), 0, 110),
                     'mainEntityOfPage' => $on['webpage'] ? ['@id' => $pageId] : $pageUrl];
             if ($v['description'] !== '') $art['description'] = $v['description'];
             if ($v['image']) $art['image'] = array_filter(['@type' => 'ImageObject', 'url' => $v['image']['url'],
@@ -603,6 +615,7 @@ final class SeoHeadService
             if ($author) $art['author'] = $author;
             if ($on['organization']) $art['publisher'] = ['@id' => $orgId];
             [$cat, $tags] = $this->postTerms($ctx);
+            if ($typeDef !== null && ($section = $this->primaryTerm($ctx, $typeDef)) !== null) $cat = $section;
             if ($cat) $art['articleSection'] = $cat['name'];
             if ($tags) $art['keywords'] = implode(', ', array_column($tags, 'name'));
             $art['inLanguage'] = str_replace('_', '-', $v['locale']);
@@ -628,7 +641,19 @@ final class SeoHeadService
         $origin = $this->origin() . $this->base();
         $list = [['name' => 'Home', 'url' => $origin . '/']];
         $post = is_array($ctx['post'] ?? null) ? $ctx['post'] : null;
-        if ($type === 'post' && $post) {
+        if ($type === 'post' && $post && !in_array((string) ($post['type'] ?? 'post'), ['post', 'page'], true)) {
+            // An app's item (1.4.0, BH-7): Home › Projects › (its primary
+            // term, when the type names a taxonomy) › the item.
+            $def = $this->typeDef((string) $post['type']);
+            $spec = (array) ($def['breadcrumb'] ?? ['archive' => true, 'taxonomy' => '']);
+            if ($def !== null && !empty($spec['archive']) && !empty($def['has_archive']) && (string) ($def['rewrite'] ?? '') !== '') {
+                $list[] = ['name' => (string) $def['label'], 'url' => $origin . '/' . $def['rewrite']];
+            }
+            if ($def !== null && ($t = $this->primaryTerm($ctx, $def)) !== null && $t['url'] !== '') {
+                $list[] = ['name' => $t['name'], 'url' => $origin . $t['url']];
+            }
+            $list[] = ['name' => (string) ($post['title'] ?? ''), 'url' => $v['canonical'] ?: null];
+        } elseif ($type === 'post' && $post) {
             [$cat] = $this->postTerms($ctx);
             if ($cat) $list[] = ['name' => $cat['name'], 'url' => $origin . '/category/' . rawurlencode((string) $cat['slug'])];
             $list[] = ['name' => (string) ($post['title'] ?? ''), 'url' => $v['canonical'] ?: null];
@@ -644,6 +669,38 @@ final class SeoHeadService
             return [];
         }
         return $list;
+    }
+
+    /** An app content type's definition, or null. */
+    private function typeDef(string $type): ?array
+    {
+        try {
+            return Application::getInstance()->make(\App\Services\PostTypeRegistry::class)->get($type);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * The item's first term in the taxonomy its type names for breadcrumbs
+     * (1.4.0): ['name', 'slug', 'url'] or null.
+     */
+    private function primaryTerm(array $ctx, array $def): ?array
+    {
+        $tax = (string) ($def['breadcrumb']['taxonomy'] ?? '');
+        if ($tax === '') return null;
+        $terms = $ctx['terms'] ?? null;
+        if (!is_array($terms) && !empty($ctx['post']['id'])) {
+            try { $terms = Application::getInstance()->make(PostService::class)->terms((int) $ctx['post']['id']); } catch (\Throwable) { $terms = []; }
+        }
+        foreach ((array) $terms as $t) {
+            if (!is_array($t) || empty($t['name'])) continue;
+            if ((string) ($t['taxonomy_slug'] ?? $t['taxonomy'] ?? '') !== $tax) continue;
+            $url = '';
+            try { $url = Application::getInstance()->make(\App\Services\TaxonomyRegistry::class)->termUrl($tax, (string) ($t['slug'] ?? '')); } catch (\Throwable) {}
+            return ['name' => (string) $t['name'], 'slug' => (string) ($t['slug'] ?? ''), 'url' => $url];
+        }
+        return null;
     }
 
     /** [primary category ['name','slug'] | null, tags [['name','slug'], …]] */

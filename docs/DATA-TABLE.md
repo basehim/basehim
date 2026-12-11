@@ -320,6 +320,55 @@ final class PostTableProvider implements \App\Core\Table\TableProvider
 `query()` returns the house shape unchanged:
 `['data' => rows, 'meta' => ['page','per_page','total','last_page']]`.
 
+## An app's own table (1.4.0)
+
+An app can register a whole table, not only a column, through
+`$this->api()->tables()`. It gets everything core's list screens have:
+search, filters, sorting, paging, selection, declared row and bulk actions,
+Screen Options saved per person, list and card views on phones.
+
+```php
+// boot(): register (every request, like routes; nothing is stored)
+$this->api()->tables()->register('rules', [
+    'label'      => 'Redirects',
+    'provider'   => new RulesProvider($this->api()),   // a TableProvider object or class name
+    'page_sizes' => [20, 50, 100],
+    'columns'    => [
+        ['id' => 'source', 'label' => 'From', 'can_hide' => false, 'card' => 'title',
+         'render' => fn(array $row) => '<code>' . htmlspecialchars($row['source'], ENT_QUOTES) . '</code>'],
+        ['id' => 'code', 'label' => 'Response', 'value' => 'status',
+         'filter' => ['field' => 'code', 'in' => ['301', '302', '410']]],
+    ],
+    'actions'    => [
+        ['id' => 'edit', 'label' => 'Edit', 'icon' => 'pencil', 'href' => '/admin/my-app?edit={id}'],
+        ['id' => 'delete', 'label' => 'Delete', 'icon' => 'trash', 'danger' => true, 'confirm' => 'Delete {n} row{s}?'],
+    ],
+]);
+
+// a view rendered by $this->adminView()
+<?= $app->tables()->render('rules', ['bulkEndpoint' => $base . '/admin/my-app/bulk']) ?>
+```
+
+- The key is `app.{slug}.{name}` (dashes in the slug become `_`), so an
+  app can't take a core table's key or another app's. `register()` returns
+  it, or null when the definition is refused (the reason is in the app's
+  log). `key($name)` gives it too, for `datatable.columns.{key}`.
+- The capability defaults to `access_app:{slug}` and the area to
+  `/admin/{slug}`, so the AJAX action that reads it is never more open than
+  the app's screen. Set `capability` to narrow it.
+- `provider` may be an object (since it is the app's, it may hold the app's
+  `api()` handle) or a class name the container builds. It implements
+  `App\Core\Table\TableProvider` as for core.
+- Every column is the app's: its HTML goes through `HtmlSanitizer`, so
+  escape your values and keep to plain markup and `bh-*` classes.
+- No Quick Edit (it writes posts through core's editor). Quick View,
+  declared actions, `row_links`, filters and the empty state all work.
+- Bulk and row actions without an `href` post `_csrf`, `bulk_action` and
+  `ids[]` to `bulkEndpoint`, a route of yours (`adminPost()`; check the
+  CSRF token), or are handed to your script with `bulkEvents => true` and
+  the `bh:dt-bulk` event. The action ids are only what the client offers:
+  check the capability and the ids again in the handler.
+
 ## Security notes
 
 - A hidden column is **not** a boundary: capability-gated columns are removed

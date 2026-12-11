@@ -70,6 +70,10 @@ class PermissionBroker
         'menus.read'       => ['Read menus',          'View navigation menus and their items.', 'low'],
         'menus.write'      => ['Manage menus',        'Create, change and delete menus and items.', 'medium'],
 
+        'redirects.read'   => ['Read redirects',      'View redirect rules, an item\'s old addresses and the redirect settings.', 'low'],
+        'redirects.write'  => ['Manage redirects',    'Add, change and remove this app\'s redirect rules. Rules can\'t take over a live page.', 'medium'],
+        'redirects.manage' => ['Manage all redirects','Add, change and remove every redirect on the site, its remembered old addresses and redirect settings, and rewrite the redirect rules in .htaccess.', 'high'],
+
         'settings.read'    => ['Read site settings',  'View site-wide configuration.', 'medium'],
         'settings.write'   => ['Change site settings','Modify site-wide configuration. Affects the whole site, not just this app.', 'high'],
 
@@ -287,6 +291,9 @@ class PermissionBroker
         'terms.write'       => 'Add, rename and remove categories and tags.',
         'menus.read'        => 'See your navigation menus.',
         'menus.write'       => 'Change your navigation menus.',
+        'redirects.read'    => 'See your redirects.',
+        'redirects.write'   => 'Add and change redirects from old addresses.',
+        'redirects.manage'  => 'Look after every redirect on your site and its .htaccess rules.',
         'settings.read'     => 'See your site\'s settings.',
         'settings.write'    => 'Change your site\'s settings.',
         'mail.send'         => 'Send email from your site, such as notifications.',

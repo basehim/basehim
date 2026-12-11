@@ -47,6 +47,50 @@ final class TableRegistry
      */
     public function register(string $key, array $def): TableDefinition
     {
+        if (str_starts_with($key, 'app.')) {
+            throw new \InvalidArgumentException("Table keys starting with 'app.' belong to apps: use registerForApp().");
+        }
+        return $this->build($key, $def, Column::OWNER_CORE, null, null);
+    }
+
+    /**
+     * Register an app's own table (1.4.0), through AppApi::tables(). The key
+     * is `app.{slug}.{name}` (dashes in the slug become underscores), so an
+     * app can never take a core table's key or another app's. Differences
+     * from a core table:
+     *  - `provider` may be a TableProvider object the app built, not only a
+     *    class name;
+     *  - the capability defaults to `access_app:{slug}` and the area to the
+     *    app's admin screen;
+     *  - every column is the app's: its HTML is sanitized like an extension
+     *    column's;
+     *  - no Quick Edit (that path writes posts through core's editor).
+     *
+     * @param array<string,mixed> $def
+     */
+    public function registerForApp(string $slug, string $name, array $def): TableDefinition
+    {
+        if (!preg_match('/^[a-z0-9][a-z0-9_-]{1,79}$/i', $slug)) {
+            throw new \InvalidArgumentException("Invalid app slug '{$slug}'.");
+        }
+        if (!preg_match('/^[a-z][a-z0-9_]{0,39}$/', $name)) {
+            throw new \InvalidArgumentException("Invalid table name '{$name}': lower-case letters, digits and _, starting with a letter.");
+        }
+        $key = 'app.' . str_replace('-', '_', strtolower($slug)) . '.' . $name;
+        $instance = null;
+        if (($def['provider'] ?? null) instanceof TableProvider) {
+            $instance = $def['provider'];
+            $def['provider'] = get_class($instance);
+        }
+        $def['capability'] = (string) ($def['capability'] ?? '') !== '' ? $def['capability'] : 'access_app:' . $slug;
+        $def['area'] = $def['area'] ?? '/admin/' . $slug;
+        unset($def['quick_edit']);
+        return $this->build($key, $def, 'app:' . $slug, $instance, $slug);
+    }
+
+    /** @param array<string,mixed> $def */
+    private function build(string $key, array $def, string $owner, ?TableProvider $instance, ?string $app): TableDefinition
+    {
         if (!preg_match('/^[a-z][a-z0-9_]*(\.[a-z0-9_]+){1,3}$/', $key)) {
             throw new \InvalidArgumentException("Invalid table key '{$key}': expected namespace.name, lower case.");
         }
@@ -60,7 +104,7 @@ final class TableRegistry
         }
 
         $provider = $def['provider'] ?? null;
-        if (!is_string($provider) || !is_a($provider, TableProvider::class, true)) {
+        if ($instance === null && (!is_string($provider) || !is_a($provider, TableProvider::class, true))) {
             throw new \InvalidArgumentException("Table '{$key}' provider must be a class implementing TableProvider.");
         }
 
@@ -72,7 +116,7 @@ final class TableRegistry
         $columns = [];
         $seen = [];
         foreach ((array) ($def['columns'] ?? []) as $raw) {
-            $col = $this->buildColumn($key, $raw, Column::OWNER_CORE, $seen);
+            $col = $this->buildColumn($key, $raw, $owner, $seen);
             if ($col === null) {
                 // Core columns must be valid — surface the problem loudly.
                 throw new \InvalidArgumentException("Table '{$key}' has an invalid column definition.");
@@ -118,6 +162,8 @@ final class TableRegistry
             actions: $this->buildActions($key, (array) ($def['actions'] ?? [])),
             quickView: $quickView,
             empty: self::emptyState((array) ($def['empty'] ?? [])),
+            providerInstance: $instance,
+            app: $app,
         );
 
         return $this->tables[$key] = $table;

@@ -100,6 +100,12 @@ class PostTypeRegistry
             'rewrite'     => '',
             'has_archive' => (bool) ($args['has_archive'] ?? true),
             'per_page'    => max(0, min(100, (int) ($args['per_page'] ?? 0))),
+            // SEO (1.4.0, BH-6/BH-7): the schema.org type of one item
+            // (Article by default; 'none' for no article node) and the
+            // breadcrumb's middle step: the type's archive, a taxonomy's
+            // primary term, both, or nothing.
+            'schema'      => self::schemaType($args['schema'] ?? null),
+            'breadcrumb'  => self::breadcrumbSpec($args['breadcrumb'] ?? null),
         ];
         $this->types[$slug]['supports'] = array_values(array_unique(array_map('strval', $this->types[$slug]['supports'])));
         $this->types[$slug]['taxonomies'] = array_values(array_unique(array_filter(array_map(
@@ -124,6 +130,29 @@ class PostTypeRegistry
 
         $this->hookMenu();
         return true;
+    }
+
+    /** schema.org types an item can be marked up as (1.4.0). */
+    public const SCHEMA_TYPES = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle', 'ScholarlyArticle', 'Report',
+                                 'CreativeWork', 'SoftwareSourceCode', 'SoftwareApplication', 'WebApplication',
+                                 'HowTo', 'Recipe', 'Course', 'Book', 'Movie', 'MusicRecording', 'Photograph',
+                                 'VisualArtwork', 'Dataset', 'Event', 'Product', 'Service', 'Place', 'LocalBusiness',
+                                 'Person', 'Organization', 'FAQPage', 'none'];
+
+    private static function schemaType(mixed $v): string
+    {
+        $v = is_string($v) ? trim($v) : '';
+        foreach (self::SCHEMA_TYPES as $t) if (strcasecmp($t, $v) === 0) return $t;
+        return 'Article';
+    }
+
+    /** @return array{archive:bool, taxonomy:string} */
+    private static function breadcrumbSpec(mixed $v): array
+    {
+        if ($v === false || $v === 'none') return ['archive' => false, 'taxonomy' => ''];
+        if (is_string($v) && $v !== '' && $v !== 'archive') return ['archive' => true, 'taxonomy' => strtolower(trim($v))];
+        if (is_array($v)) return ['archive' => (bool) ($v['archive'] ?? true), 'taxonomy' => strtolower(trim((string) ($v['taxonomy'] ?? '')))];
+        return ['archive' => true, 'taxonomy' => ''];
     }
 
     /** Why a URL prefix can't be used, or null. */

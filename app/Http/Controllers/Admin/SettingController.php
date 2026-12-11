@@ -161,6 +161,9 @@ class SettingController extends Controller
             $cfg = \App\Services\CanonicalOrigin::compute(
                 (string) (\App\Core\Env::get('APP_URL', '') ?? ''), 'none', false);
             $extra['currentHost'] = $cfg['host'] ?? ($_SERVER['HTTP_HOST'] ?? '');
+            // Whether Basehim writes .htaccess at all (1.4.0): a redirect app
+            // may switch it to "show me" (nginx, managed hosting) or off.
+            $extra['serverRules'] = (string) $settings->get('redirects', 'server_rules', 'auto');
         }
         if ($tab === 'ai') {
             /** @var \App\Services\AiAccessService $agents */

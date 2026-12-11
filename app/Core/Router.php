@@ -605,6 +605,32 @@ final class Router
     }
 
     /** The route being dispatched (methods, pattern, owner, area, options), or null. */
+    /**
+     * The route that would answer a GET for $path, or null (1.4.0). For the
+     * redirect rules' live-page check and the "test a URL" tool.
+     */
+    public function routeFor(string $path, string $method = 'GET'): ?array
+    {
+        foreach ($this->table()['routes'] as $route) {
+            if (!in_array($method, $route['methods'], true)) continue;
+            if ($this->match($route['pattern'], $path, $route['options']['where'] ?? []) !== null) return $route;
+        }
+        return null;
+    }
+
+    /**
+     * Is this one of core's content routes, whose answer depends on what is
+     * stored (a post, page, term or app item), rather than a fixed page?
+     */
+    public function isContentRoute(array $route): bool
+    {
+        if (!empty($route['content'])) return true;
+        if (($route['owner'] ?? null) !== null) return false;
+        $h = $route['handler'] ?? null;
+        $class = is_array($h) ? (string) ($h[0] ?? '') : '';
+        return in_array($class, \App\Services\Redirects\RedirectEngine::CONTENT_HANDLERS, true);
+    }
+
     public function currentRoute(): ?array
     {
         if ($this->current === null) return null;
@@ -698,6 +724,26 @@ final class Router
         if ($method === 'GET' && ($path === '/admin' || str_starts_with($path, '/admin/'))
             && !str_starts_with($path, '/admin/login') && !empty($_COOKIE)) {
             \App\Services\CanonicalHost::verifyIfDue();
+            try {
+                $this->app->make(\App\Services\Redirects\RedirectMaintenance::class)->onAdminView();
+            } catch (\Throwable) {}
+        }
+
+        // Redirects (1.4.0): one 301 for a non-canonical spelling of the
+        // path (trailing slash, //, /index.php/…) and for the rare rule saved
+        // over a live page on purpose. Public GET/HEAD only.
+        $engine = null;
+        if (!$this->privateArea) {
+            try {
+                $engine = $this->app->make(\App\Services\Redirects\RedirectEngine::class);
+                $early = $engine->beforeRoute($request, $path);
+            } catch (\Throwable) {
+                $early = null;
+            }
+            if ($early !== null) {
+                $this->emit($early);
+                return;
+            }
         }
 
         $table = $this->table()['routes'];
@@ -723,6 +769,16 @@ final class Router
                 return;
             }
             $params = $decoded;
+
+            // /About → /about, for core's content routes only: an app's own
+            // route may take a case-sensitive token.
+            if ($engine !== null && $this->isContentRoute($route)) {
+                try { $lower = $engine->lowercase($request, $path); } catch (\Throwable) { $lower = null; }
+                if ($lower !== null) {
+                    $this->emit($lower);
+                    return;
+                }
+            }
 
             $this->current = $route;
             $obLevel = ob_get_level();
@@ -762,11 +818,12 @@ final class Router
             // The AJAX gateway's 404 is a JSON answer ("no such action"), not a
             // missing page: a redirect or custom-404 app must not replace it.
             if ($response->getStatus() === 404 && $path !== Request::AJAX_PATH) {
-                $handled = $this->offerMiss($request, $path);
+                $handled = $this->redirectMiss($engine, $request, $path) ?? $this->offerMiss($request, $path);
                 if ($handled instanceof Response) {
                     $this->emit($handled);
                     return;
                 }
+                $this->logMiss($engine, $request, $path);
             }
 
             $this->emit($response);
@@ -812,7 +869,7 @@ final class Router
          * a route, and it runs here — after every route has had its say — so
          * it cannot shadow a page the site can genuinely serve.
          */
-        $handled = $this->offerMiss($request, $path);
+        $handled = $this->redirectMiss($engine, $request, $path) ?? $this->offerMiss($request, $path);
         if ($handled instanceof Response) {
             $this->emit($handled);
             return;
@@ -830,8 +887,27 @@ final class Router
         }
 
         // 404 fallback
+        $this->logMiss($engine, $request, $path);
         $response = $this->notFound($request);
         $this->emit($response);
+    }
+
+    /** Redirect rules, then old addresses, before a 404 (1.4.0). */
+    private function redirectMiss(?object $engine, Request $request, string $path): ?Response
+    {
+        if ($engine === null) return null;
+        try {
+            return $engine->onMiss($request, $path);
+        } catch (\Throwable $e) {
+            try { $this->app->make(Logger::class)->error('Redirect lookup failed: ' . $e->getMessage()); } catch (\Throwable) {}
+            return null;
+        }
+    }
+
+    private function logMiss(?object $engine, Request $request, string $path): void
+    {
+        if ($engine === null) return;
+        try { $engine->notFound($request, $path); } catch (\Throwable) {}
     }
 
     /**

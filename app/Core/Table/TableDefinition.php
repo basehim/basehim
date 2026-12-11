@@ -65,7 +65,20 @@ final class TableDefinition
          * @var array{title?:string,text?:string,icon?:string}
          */
         public readonly array $empty = [],
+        /**
+         * An app's table (1.4.0, AppApi::tables()): the provider object the
+         * app built (it may carry the app's API handle), and the app's slug.
+         * Core tables leave both null.
+         */
+        public readonly ?TableProvider $providerInstance = null,
+        public readonly ?string $app = null,
     ) {
+    }
+
+    /** The provider to read rows from: the app's own object, or core's class from the container. */
+    public function providerObject(): TableProvider
+    {
+        return $this->providerInstance ?? \App\Core\Application::getInstance()->make($this->provider);
     }
 
     public function defaultPageSize(): int

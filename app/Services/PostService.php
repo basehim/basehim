@@ -271,6 +271,8 @@ class PostService
         }
 
         $post = $this->repo->find($id);
+        // Visitors' term counts follow publishing (1.4.0, BH-5).
+        if (($post['status'] ?? '') !== ($existing['status'] ?? '')) $this->recountTermsOf($id);
         $this->hooks->doAction('post.updated', $post, $existing);
         if (($post['status'] ?? '') === 'published' && ($existing['status'] ?? '') !== 'published') {
             $this->hooks->doAction('post.published', $post, $existing);
@@ -303,6 +305,7 @@ class PostService
 
         $this->cache->flushTag('posts');
         $this->forgetSchedule();
+        $this->recountTermsOf($id);
         $post = $this->repo->find($id) ?? (['status' => 'published'] + $existing);
         // A listener that throws must not undo a publication that has happened,
         // nor stop the next due post: log it and carry on.
@@ -379,6 +382,7 @@ class PostService
 
         $this->hooks->doAction('post.before_delete', $existing);
         $this->repo->softDelete($id);
+        $this->recountTermsOf($id);
         $this->hooks->doAction('post.deleted', $existing);
         $this->cache->flushTag('posts');
         $this->forgetSchedule();
@@ -389,6 +393,7 @@ class PostService
     public function restore(int $id): bool
     {
         $this->repo->restore($id);
+        $this->recountTermsOf($id);
         $this->cache->flushTag('posts');
         $this->forgetSchedule();
         // Fire AFTER the restore so listeners see the live row (e.g. the NAS
@@ -428,6 +433,12 @@ class PostService
         $n = $this->repo->emptyTrash($type);
         $this->cache->flushTag('posts');
         return $n;
+    }
+
+    /** Recount the terms an item is in (terms.count and published_count). */
+    private function recountTermsOf(int $id): void
+    {
+        try { $this->repo->recountTerms($this->repo->termIds($id)); } catch (\Throwable) {}
     }
 
     public function trashedCount(string $type = 'post'): int

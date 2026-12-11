@@ -774,7 +774,9 @@ final class McpController
 
         try {
             $result = $this->app()->make(\App\Core\HookRegistry::class)
-                ->applyFilters('mcp.call.' . $name, null, $args);
+                // The key's owner too (1.4.0), so an app's tool can check a
+                // capability as core's tools do: CheckCapability::userCan($user, …).
+                ->applyFilters('mcp.call.' . $name, null, $args, $this->authUser());
 
             if ($result === null) {
                 return $this->toolError(
@@ -1187,9 +1189,16 @@ final class McpController
     {
         $this->requireCap('manage_settings');
         $group = trim((string) ($args['group'] ?? 'general')) ?: 'general';
-        $values = $this->app()->make(SettingService::class)->getGroup($group);
+        $values = (array) $this->app()->make(SettingService::class)->getGroup($group);
+        // Fields the Settings screen has but nobody saved yet are listed with
+        // the value the screen shows (1.4.0, BH-8): an assistant used to
+        // conclude that seo.home_description or seo.title_separator didn't
+        // exist because they were never stored.
+        $screen = (new \App\Services\SettingsSaver($this->app()))->screenValues($group, $this->authUser());
+        $defaults = array_diff_key($screen, $values);
         // Never hand credentials to a client, whatever scope it holds.
-        return $this->json(['group' => $group, 'settings' => SettingService::redact($values)]);
+        return $this->json(['group' => $group, 'settings' => SettingService::redact($values + $defaults),
+            'not_yet_saved' => array_keys($defaults)]);
     }
 
     private function doListUsers(array $args): string
@@ -1221,7 +1230,7 @@ final class McpController
             $slug = $t['slug'] ?? '';
             $terms = [];
             foreach ($tax->termsByTaxonomySlug($slug) as $term) {
-                $terms[] = ['id' => (int) ($term['id'] ?? 0), 'name' => $term['name'] ?? '', 'slug' => $term['slug'] ?? '', 'count' => (int) ($term['count'] ?? 0)];
+                $terms[] = ['id' => (int) ($term['id'] ?? 0), 'name' => $term['name'] ?? '', 'slug' => $term['slug'] ?? '', 'count' => (int) ($term['count'] ?? 0), 'published_count' => (int) ($term['published_count'] ?? 0)];
             }
             $out[] = ['taxonomy' => $slug, 'label' => $t['label'] ?? $slug, 'terms' => $terms];
         }

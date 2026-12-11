@@ -130,6 +130,22 @@ class AppApi
         return $this->resources['rateLimit'] ??= new RateLimitApi($this->app, $this->slug);
     }
 
+    /** This app's own admin Data Tables (1.4.0): register one, render it in a view. */
+    public function tables(): TablesApi
+    {
+        return $this->resources['tables'] ??= new TablesApi($this->app, $this->slug);
+    }
+
+    /**
+     * Redirect rules and old addresses (1.4.0). Rules an app adds are its
+     * own; with redirects.manage an app (a redirect manager) looks after
+     * every rule on the site and the redirect settings.
+     */
+    public function redirects(): RedirectsApi
+    {
+        return $this->resources['redirects'] ??= new RedirectsApi($this->app, $this->slug);
+    }
+
     /** Outbound HTTP with sane defaults and timeouts. */
     public function http(): HttpApi
     {

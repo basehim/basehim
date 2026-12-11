@@ -20,7 +20,16 @@ class SettingController extends ApiController
         // Credentials (SMTP password, the update-service key, the site's
         // signing secret…) are never sent, as on MCP's get_settings. Until
         // 1.2.51 a settings:read API key read them all in plain text.
-        return Response::json(['data' => SettingService::redact($settings->all())]);
+        $all = (array) $settings->all();
+        // 1.4.0 (BH-8): each screen's fields that were never saved, with
+        // the value the screen shows, so the answer lists every setting.
+        $saver = new \App\Services\SettingsSaver($this->app);
+        foreach (array_keys(\App\Services\SettingsSaver::TABS) as $tab) {
+            $stored = is_array($all[$tab] ?? null) ? $all[$tab] : [];
+            $screen = $saver->screenValues($tab, $user);
+            if ($screen !== []) $all[$tab] = $stored + array_diff_key($screen, $stored);
+        }
+        return Response::json(['data' => SettingService::redact($all)]);
     }
 
     public function publicSettings(Request $request): Response

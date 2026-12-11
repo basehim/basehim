@@ -274,6 +274,38 @@ $this->addFilter('html.iframe_hosts', fn(array $h) => [...$h, 'player.example.or
 
 **Other:** `activity.logged`
 
+## AI tools (MCP)
+
+An app adds tools to the site's MCP server (`/mcp`) with two filters:
+
+```php
+public function boot(): void
+{
+    $this->addFilter('mcp.tools', function (array $tools, array $scopes): array {
+        $tools[] = [
+            'name'        => 'list_widgets',             // core's names win a clash
+            'description' => 'What it does, for the assistant. Requires settings:read.',
+            'inputSchema' => ['type' => 'object', 'properties' => ['page' => ['type' => 'integer']], 'additionalProperties' => false],
+            '_scope'      => 'settings:read',            // hidden from keys without it
+        ];
+        return $tools;
+    }, 10, 2);
+
+    // $user: the API key's owner (1.4.0), to check a capability as core's tools do.
+    $this->addFilter('mcp.call.list_widgets', function ($result, array $args, array $user) {
+        if (!\App\Http\Middleware\CheckCapability::userCan($user, 'manage_settings')) {
+            throw new \RuntimeException('This needs an administrator\'s key.');
+        }
+        return ['widgets' => []];                     // an array is sent as JSON
+    }, 10, 3);
+}
+```
+
+A tool whose `_scope` the key lacks is neither listed nor callable. A handler
+that throws gives the assistant a tool error with the message. Check the
+capability in the handler: the scope says what the key may do, the
+capability what its owner may.
+
 ## What the base class gives you
 
 **Hooks** `addAction` `addFilter` `doAction` `applyFilters`
