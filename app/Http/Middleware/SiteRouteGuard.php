@@ -88,15 +88,17 @@ final class SiteRouteGuard
         // 4. Signed-in account and capabilities
         if (!empty($this->options['auth'])) {
             $user = null;
-            if ($this->hasSessionCookie($request)) {
-                try { $user = $app->make(\App\Services\AuthService::class)->sessionUser(); } catch (\Throwable) {}
-            }
+            try {
+                $auth = $app->make(\App\Services\AuthService::class);
+                if ($this->hasSessionCookie($request)) $user = $auth->sessionUser();
+                // "Keep me signed in" works here too, as in the admin (1.4.1, BH-DEC-02).
+                if (!$user) $user = $auth->userFromRememberCookie();
+            } catch (\Throwable) {}
             if (!$user || ($user['status'] ?? '') !== 'active') {
                 if ($this->wantsJson($request) || $unsafe) {
                     return $this->error($request, 401, 'Unauthorized', 'Sign in to continue.');
                 }
-                $base = defined('BASEHIM_BASE') ? (string) BASEHIM_BASE : '';
-                return Response::redirect($base . '/admin/login');
+                return Response::redirect($this->loginUrl($request, $app));
             }
             $app->instance('auth.user', $user);
             if (!empty($this->options['can'])) {
@@ -120,6 +122,44 @@ final class SiteRouteGuard
             if (!isset($h['referrer-policy'])) $response->header('Referrer-Policy', 'strict-origin-when-cross-origin');
         }
         return $response;
+    }
+
+    /**
+     * Where a signed-out visitor is sent (1.4.1, BH-DEC-02).
+     *
+     * The page they asked for is saved as the session's intended_url, so the
+     * admin sign-in sends them back to it rather than to the dashboard. An app
+     * that owns the site's sign-in page takes the redirect with the
+     * "site.login_url" filter: ($url, $returnTo, $request), where $returnTo is
+     * the requested path and query relative to the install. A filtered value
+     * that is not a path on this site is ignored. Up to 1.4.0 every visitor
+     * went to /admin/login and came back to the dashboard.
+     */
+    private function loginUrl(Request $request, Application $app): string
+    {
+        $base = defined('BASEHIM_BASE') ? rtrim((string) BASEHIM_BASE, '/') : '';
+        $path = $request->path();
+        $relative = ($base !== '' && str_starts_with($path, $base)) ? substr($path, strlen($base)) : $path;
+        if ($relative === '' || $relative === false) $relative = '/';
+        $qs = (string) ($_SERVER['QUERY_STRING'] ?? '');
+        if ($qs !== '') $relative .= '?' . $qs;
+
+        $default = $base . '/admin/login';
+        try { $app->make(Session::class)->set('intended_url', $relative); } catch (\Throwable) {}
+
+        $url = $default;
+        try {
+            $filtered = $app->make(\App\Core\HookRegistry::class)->applyFilters('site.login_url', $default, $relative, $request);
+            if (is_string($filtered) && self::isSitePath($filtered)) $url = $filtered;
+        } catch (\Throwable) {}
+        return $url;
+    }
+
+    /** A path on this site: starts with one slash, no scheme, no backslash, no control characters. */
+    public static function isSitePath(string $url): bool
+    {
+        return $url !== '' && $url[0] === '/' && !str_starts_with($url, '//')
+            && !str_contains($url, '\\') && !preg_match('/[\x00-\x1f\x7f]/', $url);
     }
 
     private function hasSessionCookie(Request $request): bool

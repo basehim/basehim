@@ -30,7 +30,7 @@ class AuthController extends ApiController
             return Response::json(['error' => 'login and password are required'], 422);
         }
         $login = mb_substr(trim($login), 0, 190);
-        $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 45);
+        $ip = substr($request->visitorIp(), 0, 45);   // 1.4.1, BH-DEC-03
 
         /** @var \App\Services\AuthSecurityService $sec */
         $sec = $this->app->make(\App\Services\AuthSecurityService::class);
@@ -131,7 +131,7 @@ class AuthController extends ApiController
         if (!$cfg['allow_registration']) {
             return Response::json(['error' => 'registration_disabled', 'message' => 'Registration is turned off on this site.'], 403);
         }
-        $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 45);
+        $ip = substr($request->visitorIp(), 0, 45);   // 1.4.1, BH-DEC-03
         if (!$this->app->make(\App\Services\AuthSecurityService::class)->throttle('register', $ip, 5, 3600)) {
             return $this->tooMany(3600, 'Too many accounts created from this address. Try again later.');
         }

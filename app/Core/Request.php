@@ -258,11 +258,25 @@ final class Request
      */
     public function visitorIp(): string
     {
-        if (self::fromCloudflare($this->server)) {
-            $cf = trim((string) ($this->server['HTTP_CF_CONNECTING_IP'] ?? ''));
+        return self::visitorIpOf($this->server);
+    }
+
+    /**
+     * visitorIp() for code with no Request at hand, such as a service called
+     * from a controller (1.4.1): $server defaults to $_SERVER. Every limit and
+     * lockout keyed on an address goes through this or visitorIp(); up to
+     * 1.4.0 the sign-in, sign-up and password-reset limits and comment flood
+     * control read REMOTE_ADDR, so behind a proxy all visitors shared one
+     * counter (BH-DEC-03).
+     */
+    public static function visitorIpOf(?array $server = null): string
+    {
+        $server ??= $_SERVER;
+        if (self::fromCloudflare($server)) {
+            $cf = trim((string) ($server['HTTP_CF_CONNECTING_IP'] ?? ''));
             if (filter_var($cf, FILTER_VALIDATE_IP) !== false) return $cf;
         }
-        return $this->clientIp(self::trustedProxies());
+        return self::clientIpOf($server, self::trustedProxies());
     }
 
     /**
@@ -297,14 +311,20 @@ final class Request
      */
     public function clientIp(string|array $trustedProxies = []): string
     {
-        $remote = trim((string) ($this->server['REMOTE_ADDR'] ?? ''));
+        return self::clientIpOf($this->server, $trustedProxies);
+    }
+
+    /** clientIp() for a given server array. */
+    public static function clientIpOf(array $server, string|array $trustedProxies = []): string
+    {
+        $remote = trim((string) ($server['REMOTE_ADDR'] ?? ''));
         if (filter_var($remote, FILTER_VALIDATE_IP) === false) return '0.0.0.0';
 
         $trusted = is_array($trustedProxies) ? $trustedProxies : explode(',', $trustedProxies);
         $trusted = array_values(array_filter(array_map('trim', $trusted), fn($t) => $t !== ''));
         if ($trusted === [] || !self::ipInAny($remote, $trusted)) return $remote;
 
-        $xff = (string) ($this->server['HTTP_X_FORWARDED_FOR'] ?? '');
+        $xff = (string) ($server['HTTP_X_FORWARDED_FOR'] ?? '');
         if ($xff === '') return $remote;
         $hops = array_reverse(array_map('trim', explode(',', $xff)));
         foreach ($hops as $hop) {

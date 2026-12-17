@@ -97,32 +97,13 @@ final class Authenticate
         }
 
         // Try a "remember me" cookie last — if valid, restore the session so
-        // the user stays logged in across browser restarts.
+        // the user stays logged in across browser restarts. The same restore
+        // runs on site routes with 'auth' (AuthService, 1.4.1).
         if (!$user && $cookieAllowed) {
-            // Read the current cookie, falling back to the pre-rename name so an
-            // upgrade from Basehim doesn't sign everyone out.
-            $cookie = (string) ($_COOKIE[\App\Services\AuthSecurityService::REMEMBER_COOKIE] ?? '');
-            if ($cookie !== '') {
-                try {
-                    /** @var \App\Services\AuthSecurityService $sec */
-                    $sec = $app->make(\App\Services\AuthSecurityService::class);
-                    $rid = $sec->resolveRemember($cookie);
-                    if ($rid) {
-                        $repo = $app->make(UserRepository::class);
-                        $candidate = $repo->find($rid);
-                        if ($candidate && ($candidate['status'] ?? 'inactive') === 'active') {
-                            $user = $candidate;
-                            $via = 'cookie';
-                            // Restore a full session (new id, fingerprint) for the
-                            // rest of the request lifecycle.
-                            $app->make(\App\Services\AuthService::class)->loginSession($candidate);
-                        } else {
-                            $sec->revokeRememberCookie($cookie);
-                        }
-                    }
-                } catch (\Throwable) {
-                    // AuthSecurityService/table not ready — ignore, fall through.
-                }
+            $candidate = $app->make(\App\Services\AuthService::class)->userFromRememberCookie();
+            if ($candidate) {
+                $user = $candidate;
+                $via = 'cookie';
             }
         }
 

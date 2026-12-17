@@ -130,6 +130,56 @@ if (\App\Core\Request::serverIsSecure()) {
 }
 session_name('BASEHIMSESS');
 
+/*
+ * The front-end asset registry, defined before apps boot (1.4.1, BH-DEC-01).
+ * Apps call $this->enqueueStyle() / enqueueScript() from boot(), as the docs
+ * show. Up to 1.4.0 these helpers were defined further down this file, after
+ * Application::boot(), so those calls found no helper and were dropped.
+ */
+/**
+ * Assets registered for the front end, by apps or by the theme.
+ *
+ * Kept in one place so the same file cannot be added twice by two apps that
+ * both depend on it, and so order is predictable rather than a matter of which
+ * app happened to boot first.
+ */
+if (!function_exists('bh_assets')) {
+    function &bh_assets(): array {
+        static $reg = ['styles' => [], 'scripts' => []];
+        return $reg;
+    }
+}
+
+/**
+ * Register a stylesheet for the front end.
+ *
+ * The handle makes it idempotent: two apps asking for the same library get one
+ * tag. Priority orders the output — a theme's own reset wants to come before an
+ * app's overrides.
+ */
+if (!function_exists('bh_enqueue_style')) {
+    function bh_enqueue_style(string $handle, string $url, int $priority = 10, array $attrs = []): void {
+        $reg = &bh_assets();
+        $reg['styles'][$handle] = ['url' => $url, 'priority' => $priority, 'attrs' => $attrs];
+    }
+}
+
+/**
+ * Register a script for the front end.
+ *
+ * Scripts go before </body> by default. `$inHead` is for the few that genuinely
+ * cannot wait — a consent gate that must run before anything else loads.
+ */
+if (!function_exists('bh_enqueue_script')) {
+    function bh_enqueue_script(string $handle, string $url, int $priority = 10, bool $inHead = false, array $attrs = []): void {
+        $reg = &bh_assets();
+        $reg['scripts'][$handle] = [
+            'url' => $url, 'priority' => $priority, 'head' => $inHead,
+            'attrs' => $attrs + ['defer' => true],
+        ];
+    }
+}
+
 // Initialize application
 \App\Core\Application::boot();
 
@@ -346,49 +396,8 @@ if (!function_exists('bh_terms')) {
    A theme that calls neither still works — it simply does not receive anything.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-/**
- * Assets registered for the front end, by apps or by the theme.
- *
- * Kept in one place so the same file cannot be added twice by two apps that
- * both depend on it, and so order is predictable rather than a matter of which
- * app happened to boot first.
- */
-if (!function_exists('bh_assets')) {
-    function &bh_assets(): array {
-        static $reg = ['styles' => [], 'scripts' => []];
-        return $reg;
-    }
-}
-
-/**
- * Register a stylesheet for the front end.
- *
- * The handle makes it idempotent: two apps asking for the same library get one
- * tag. Priority orders the output — a theme's own reset wants to come before an
- * app's overrides.
- */
-if (!function_exists('bh_enqueue_style')) {
-    function bh_enqueue_style(string $handle, string $url, int $priority = 10, array $attrs = []): void {
-        $reg = &bh_assets();
-        $reg['styles'][$handle] = ['url' => $url, 'priority' => $priority, 'attrs' => $attrs];
-    }
-}
-
-/**
- * Register a script for the front end.
- *
- * Scripts go before </body> by default. `$inHead` is for the few that genuinely
- * cannot wait — a consent gate that must run before anything else loads.
- */
-if (!function_exists('bh_enqueue_script')) {
-    function bh_enqueue_script(string $handle, string $url, int $priority = 10, bool $inHead = false, array $attrs = []): void {
-        $reg = &bh_assets();
-        $reg['scripts'][$handle] = [
-            'url' => $url, 'priority' => $priority, 'head' => $inHead,
-            'attrs' => $attrs + ['defer' => true],
-        ];
-    }
-}
+/* bh_assets(), bh_enqueue_style() and bh_enqueue_script() are defined above
+   Application::boot(), so apps can register assets from boot() (1.4.1, BH-DEC-01). */
 
 /**
  * The frontend admin bar for themes (1.2.96), from boot.php: the same API

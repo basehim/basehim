@@ -76,13 +76,29 @@ public function boot(): void
 |---|---|
 | `name` | A unique name, for `$this->router()->url('shop.item', ['slug' => $slug])`. The URL includes the install's base path. |
 | `where` | Parameter constraints, as above. |
-| `auth` | A signed-in account is required. Without one: **401** (JSON) or the sign-in page (HTML). The account is `$app->make('auth.user')` in the handler. |
+| `auth` | A signed-in account is required. A member who ticked "Remember me" is signed in from that cookie, as in the admin (1.4.1). Without one: **401** (JSON or any non-GET) or a redirect to the sign-in page (HTML), which sends them back to the page afterwards. The account is `$app->make('auth.user')` in the handler. |
 | `can` | Capabilities, comma separated, e.g. `'can' => 'edit_posts'`. Implies `auth`. Missing: **403**. |
 | `csrf` | On POST/PUT/PATCH/DELETE, **on by default**. See below. |
 | `rate` | `[requests, seconds]`, per visitor: `[10, 60]` is ten a minute. Over: **429** with `Retry-After`. |
 | `idempotent` | `true` on a POST/PUT/PATCH/DELETE route: an `Idempotency-Key` header is required, and the handler runs once per key (1.2.75). See *Retries and double submits*. |
 | `middleware` | Extra middleware classes, run after the checks above (the `"Class:arg"` form works). |
 | `replace` | Take over `GET /` or `GET /search` from core (see *Precedence*). |
+
+**Your own sign-in page (1.4.1).** Signed-out visitors go to `/admin/login`
+unless an app takes them with the `site.login_url` filter. It receives the
+default URL, the page asked for (path and query, relative to the install)
+and the request; return a path on this site:
+
+```php
+$this->addFilter('site.login_url', fn(string $url, string $returnTo) =>
+    '/account/sign-in?redirect_to=' . rawurlencode($returnTo), 10, 2);
+```
+
+A value that is not a path on this site (`https://…`, `//host`, a backslash)
+is ignored and the default is used. The page is also saved as the session's
+`intended_url`, so the admin sign-in returns there too. Up to 1.4.0 the
+remember-me cookie was not read on site routes, and every visitor went to
+`/admin/login` and came back to the dashboard.
 
 An unknown option is refused, so a typo such as `midleware` does not silently
 turn a check off. Options given to `group()` apply to every route in the

@@ -72,7 +72,9 @@ test('1.4.0: content types carry a schema.org type and a breadcrumb step (BH-6, 
 
 test('1.4.0: the version, its changelog and notes; CanonicalUrlService is gone', function () {
     $root = dirname(__DIR__, 2);
-    assert_contains("define('BASEHIM_VERSION', '1.4.0');", (string) file_get_contents($root . '/index.php'));
+    // 1.4.0 or later: later patches on the line bump the version (1.4.1).
+    assert_true((bool) preg_match("/define\\('BASEHIM_VERSION', '([^']+)'\\);/", (string) file_get_contents($root . '/index.php'), $m)
+        && version_compare($m[1], '1.4.0', '>='), 'version 1.4.0 or later');
     assert_true(is_file($root . '/docs/changelog/CHANGELOG-1.4.0.md'), 'changelog');
     assert_true(is_file($root . '/docs/changelog/RELEASE-NOTES-1.4.0.md'), 'release notes');
     assert_true(is_file($root . '/docs/REDIRECTS.md'), 'docs');

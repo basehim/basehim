@@ -251,6 +251,7 @@ $this->addFilter('html.iframe_hosts', fn(array $h) => [...$h, 'player.example.or
 ```
 
 **Users:** `user.before_create` `user.created` `user.updated` `user.deleted`
+`user.email_verified` (1.4.1, after `UserService::markEmailVerified()`)
 
 **Comments:** `comment.before_create` `comment.created` `comment.status_changed`
 `comment.deleted`

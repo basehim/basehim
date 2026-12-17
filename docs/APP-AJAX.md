@@ -340,7 +340,9 @@ limit by inventing an address. Behind a load balancer or reverse proxy, list
 its address. Requests that come from Cloudflare's published ranges use
 `CF-Connecting-IP`, which Cloudflare sets itself (1.2.90); its
 `X-Forwarded-For` is still ignored unless listed. The same rule applies to
-site routes' `rate`, search and idempotency keys (`Request::visitorIp()`).
+site routes' `rate`, search and idempotency keys (`Request::visitorIp()`),
+and from 1.4.1 to the sign-in, sign-up and password-reset limits and comment
+flood control. Code without a `Request` at hand uses `Request::visitorIpOf()`.
 
 **If the store is unavailable** (database down), requests are let through and
 a warning is logged once per request (`AJAX_RATE_LIMIT_FAIL=open`, the

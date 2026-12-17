@@ -215,6 +215,11 @@ arbitrary code execution, so a task whose app isn't booted is skipped, not fired
   menu), live panels, badges, notices and quick-search results to the bar
   signed-in managers see on the site. See [ADMIN-BAR.md](ADMIN-BAR.md).
 - **`users()` strips password hashes** from every return value.
+- **Email verification (1.4.1).** `users()->markEmailVerified($id)` sets
+  `users.email_verified_at` (pass `false` to clear it) and fires
+  `user.email_verified` the first time; `users()->update($id, ['email_verified_at' => true])`
+  works too. Changing an account's email clears it. Core itself does not
+  send verification emails: a sign-up flow (an app) does, then records the result here.
 - **`all()` is capped** (500 by default) so a large table can't exhaust memory
   on shared hosting. Raise it deliberately or use `paginate()`.
 - **`comments()->create()` bypasses the spam guard**, since app code is trusted.

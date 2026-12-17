@@ -84,6 +84,14 @@ class UsersApi extends Resource
         return $ok;
     }
 
+    /** Mark the account's email address verified, or clear it (1.4.1). */
+    public function markEmailVerified(int $id, bool $verified = true): bool
+    {
+        $ok = (bool) $this->attempt(fn() => $this->service()->markEmailVerified($id, $verified), false, 'update');
+        if ($ok) $this->log(($verified ? 'Verified' : 'Cleared verification of') . " the email of user #{$id}");
+        return $ok;
+    }
+
     public function delete(int $id): bool
     {
         $ok = (bool) $this->attempt(fn() => $this->service()->delete($id), false, 'delete');

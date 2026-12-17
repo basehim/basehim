@@ -117,7 +117,7 @@ class CommentService
             'author_name' => $data['author_name'] ?? null,
             'author_email' => $data['author_email'] ?? null,
             'author_url' => self::safeAuthorUrl($data['author_url'] ?? null),
-            'author_ip' => $_SERVER['REMOTE_ADDR'] ?? null,
+            'author_ip' => substr(\App\Core\Request::visitorIpOf(), 0, 45) ?: null,   // 1.4.1, BH-DEC-03
             'content' => $data['content'] ?? '',
             'status' => $data['status'] ?? 'pending',
             'user_agent' => substr($_SERVER['HTTP_USER_AGENT'] ?? '', 0, 255),
@@ -255,7 +255,7 @@ class CommentService
         // The duplicate check still applies: it catches a double submission.
         $trusted = !empty($in['trusted']);
 
-        $ip      = (string)($in['ip'] ?? ($_SERVER['REMOTE_ADDR'] ?? ''));
+        $ip      = (string)($in['ip'] ?? \App\Core\Request::visitorIpOf());
         $content = trim((string)($in['content'] ?? ''));
         $email   = trim((string)($in['author_email'] ?? ''));
         $status  = (string)($in['status'] ?? 'pending');

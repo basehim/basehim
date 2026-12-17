@@ -126,6 +126,41 @@ class AuthService
         return $user;
     }
 
+    /**
+     * Sign in from the "remember me" cookie when there is no session (1.4.1).
+     *
+     * Shared by the admin's Authenticate middleware and site routes with
+     * 'auth' => true (SiteRouteGuard), so a member who ticked "keep me signed
+     * in" is signed in on an app's pages as well as in the admin. Up to 1.4.0
+     * only the admin restored the session (BH-DEC-02).
+     *
+     * A valid cookie for an active account starts a full session (new id and
+     * fingerprint) and returns the account; a cookie for an account that is no
+     * longer active is revoked. Returns null when there is nothing to restore.
+     */
+    public function userFromRememberCookie(?string $cookie = null): ?array
+    {
+        $cookie ??= (string) ($_COOKIE[AuthSecurityService::REMEMBER_COOKIE] ?? '');
+        if ($cookie === '') return null;
+        try {
+            $app = Application::getInstance();
+            /** @var AuthSecurityService $sec */
+            $sec = $app->make(AuthSecurityService::class);
+            $id = $sec->resolveRemember($cookie);
+            if (!$id) return null;
+            $user = $app->make(\App\Repositories\UserRepository::class)->find($id);
+            if (!$user || ($user['status'] ?? 'inactive') !== 'active') {
+                $sec->revokeRememberCookie($cookie);
+                return null;
+            }
+            $this->loginSession($user);
+            return $user;
+        } catch (\Throwable) {
+            // The security tables are not ready (mid-install): treat as signed out.
+            return null;
+        }
+    }
+
     /** Keep this session valid after the user changed their own password. */
     public function refreshSessionFingerprint(int $userId): void
     {

@@ -889,7 +889,8 @@ class AuthController extends Controller
 
     private function clientIp(Request $request): string
     {
-        return substr((string) ($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), 0, 45);
+        // The visitor's address, through TRUSTED_PROXIES and Cloudflare (1.4.1, BH-DEC-03).
+        return substr($request->visitorIp(), 0, 45);
     }
 
     private function setCookie(string $name, string $value, int $days): void
@@ -908,8 +909,10 @@ class AuthController extends Controller
 
     /**
      * The post-login destination: the page the user originally tried to reach
-     * (saved by the auth middleware), else the dashboard. Read-once, and only
-     * safe same-site admin paths are honored (prevents open-redirect abuse).
+     * (saved by the auth middleware or a site route with 'auth'), else the
+     * dashboard. Read-once, and only safe same-site paths are honored
+     * (prevents open-redirect abuse). Up to 1.4.0 only /admin paths were, so a
+     * member sent here from an app's page landed on the dashboard (BH-DEC-02).
      */
     private function intendedUrl(): string
     {
@@ -923,10 +926,9 @@ class AuthController extends Controller
         }
         if ($target === '') return $fallback;
         if ($target[0] !== '/' || str_starts_with($target, '//') || str_contains($target, '\\')) return $fallback;
+        if (!\App\Http\Middleware\SiteRouteGuard::isSitePath($target)) return $fallback;
         $bare = explode('?', $target)[0];
-        $allowed = str_starts_with($bare, '/admin') || $bare === '/oauth/authorize';
-        if (!$allowed) return $fallback;
-        foreach (['/admin/login', '/admin/logout', '/admin/register'] as $s) {
+        foreach (['/admin/login', '/admin/logout', '/admin/register', '/admin/forgot-password', '/admin/reset-password'] as $s) {
             if ($bare === $s || str_starts_with($bare, $s . '/')) return $fallback;
         }
         return $target;

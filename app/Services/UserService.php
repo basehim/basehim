@@ -129,6 +129,24 @@ class UserService
         if (!empty($data['password'])) {
             $payload['password_hash'] = password_hash($data['password'], PASSWORD_BCRYPT, ['cost' => 12]);
         }
+        // users.email_verified_at (in the schema since 1.0, writable since
+        // 1.4.1): true or a time marks the address verified, false/null
+        // clears it. Anything else is ignored rather than stored.
+        if (array_key_exists('email_verified_at', $data)) {
+            $v = $data['email_verified_at'];
+            if ($v === true) {
+                $payload['email_verified_at'] = gmdate('Y-m-d H:i:s');
+            } elseif ($v === false || $v === null || $v === '') {
+                $payload['email_verified_at'] = null;
+            } elseif (is_string($v) && ($dt = \App\Core\Time::utc($v)) !== null) {
+                $payload['email_verified_at'] = $dt->format('Y-m-d H:i:s');
+            }
+        }
+        // A new address has not been verified, whatever the old one was.
+        if (isset($payload['email']) && $payload['email'] !== strtolower((string) ($existing['email'] ?? ''))
+            && !array_key_exists('email_verified_at', $data)) {
+            $payload['email_verified_at'] = null;
+        }
         if (array_key_exists('status', $payload)) {
             $payload['status'] = self::validStatus($payload['status'] ?? 'active', (string) ($existing['status'] ?? 'active'));
         }
@@ -171,6 +189,29 @@ class UserService
         $s = strtolower(trim((string) $status));
         if ($s === 'pending') $s = 'inactive';
         return in_array($s, self::STATUSES, true) ? $s : (in_array($fallback, self::STATUSES, true) ? $fallback : 'active');
+    }
+
+    /**
+     * Record that the account's email address was verified (or clear it), for
+     * sign-up flows that confirm an address by email (1.4.1). Fires
+     * user.email_verified when an unverified address becomes verified.
+     */
+    public function markEmailVerified(int $id, bool $verified = true): bool
+    {
+        $existing = $this->repo->find($id);
+        if (!$existing) return false;
+        $was = !empty($existing['email_verified_at']);
+        if (!$this->update($id, ['email_verified_at' => $verified])) return false;
+        if ($verified && !$was) {
+            $this->hooks->doAction('user.email_verified', $this->repo->find($id));
+        }
+        return true;
+    }
+
+    /** Whether the account's current address has been verified. */
+    public function isEmailVerified(array $user): bool
+    {
+        return !empty($user['email_verified_at']);
     }
 
     public function delete(int $id): bool
