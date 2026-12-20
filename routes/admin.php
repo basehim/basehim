@@ -54,6 +54,7 @@ $router->group(['prefix' => '/admin'], function ($router) {
         $router->post('/system/log/delete', ['App\\Http\\Controllers\\Admin\\SystemController', 'deleteLog']);
         $router->post('/system/cache/clear', ['App\\Http\\Controllers\\Admin\\SystemController', 'clearCache']);
         $router->post('/system/migrate', ['App\\Http\\Controllers\\Admin\\SystemController', 'runMigrations']);
+        $router->post('/system/scheduler', ['App\\Http\\Controllers\\Admin\\SystemController', 'saveScheduler']);
 
         // Profile
         $router->get('/profile', ['App\\Http\\Controllers\\Admin\\ProfileController', 'show']);

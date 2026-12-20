@@ -62,6 +62,8 @@ class ScheduleController extends ApiController
             'data' => $scheduler->allTasks(),
             'meta' => [
                 'last_sweep' => $scheduler->lastSweep(),
+                'last_cron'  => $scheduler->lastCron(),
+                'runs_after_pages' => $scheduler->pageSweepsAllowed(),
                 'cron_url'   => $this->cronUrl($scheduler),
             ],
         ]);

@@ -238,6 +238,7 @@ $dot = ['pass' => 'bg-emerald-400', 'warn' => 'bg-amber-400', 'fail' => 'bg-red-
         </div>
     </div>
 
+    <?php require_once BASEHIM_ROOT . '/admin/views/settings/_ui.php'; ?>
     <?php $cron = $cron ?? ['url' => '', 'last_sweep' => '', 'scheduled' => 0, 'next_at' => null]; ?>
     <div class="bg-white rounded-xl border border-slate-200 p-5 mt-4" id="cron">
         <h3 class="text-sm font-semibold text-slate-900 mb-1">Scheduled posts and tasks</h3>
@@ -256,6 +257,32 @@ $dot = ['pass' => 'bg-emerald-400', 'warn' => 'bg-amber-400', 'fail' => 'bg-red-
             <div><dt class="text-xs text-slate-400">Next goes live</dt><dd class="text-slate-800 font-medium"><?= $cron['next_at'] ? htmlspecialchars(\App\Core\Time::format($cron['next_at'])) : '—' ?></dd></div>
             <div><dt class="text-xs text-slate-400">Last task sweep</dt><dd class="text-slate-800 font-medium"><?= $cron['last_sweep'] !== '' ? htmlspecialchars(\App\Core\Time::ago($cron['last_sweep'])) : 'Never' ?></dd></div>
         </dl>
+        <?php
+        // Who runs the tasks (1.4.2): the real cron, or page views after their response.
+        $lastCron = (string) ($cron['last_cron'] ?? '');
+        $cronActive = !empty($cron['cron_active']);
+        $cronOnly = !empty($cron['cron_only']);
+        ?>
+        <div class="mt-4 rounded-lg border border-slate-200 p-3 text-sm" id="cron-runner">
+            <p class="text-slate-700">
+                <?php if ($cronActive): ?>
+                    <?= icon('check-circle', 'w-4 h-4 mr-1') ?>Tasks run from cron (last run <?= htmlspecialchars(\App\Core\Time::ago($lastCron)) ?>). Page views don't run them.
+                <?php elseif ($cronOnly): ?>
+                    <span class="text-red-700"><?= icon('exclamation-triangle', 'w-4 h-4 mr-1') ?>Tasks run only from cron, and no cron has run <?= $lastCron !== '' ? 'since ' . htmlspecialchars(\App\Core\Time::ago($lastCron)) : 'yet' ?>: scheduled tasks are not running.</span>
+                <?php else: ?>
+                    <?= icon('information-circle', 'w-4 h-4 mr-1') ?>Tasks run after page views<?= $lastCron !== '' ? ' (the cron last ran ' . htmlspecialchars(\App\Core\Time::ago($lastCron)) . ')' : '' ?>. Once a cron calls the URL every minute, page views leave the tasks to it.
+                <?php endif; ?>
+            </p>
+            <form method="POST" action="<?= htmlspecialchars((defined('BASEHIM_BASE') ? BASEHIM_BASE : '') . '/admin/system/scheduler') ?>" class="mt-3 flex flex-wrap items-center gap-3">
+                <input type="hidden" name="_csrf" value="<?= htmlspecialchars((string) ($csrf ?? '')) ?>">
+                <label class="inline-flex items-center gap-2 text-sm text-slate-700">
+                    <?= bh_switch('cron_only', $cronOnly, ['id' => 'cron-only']) ?>
+                    Run tasks only from cron
+                </label>
+                <button type="submit" class="bh-btn bh-btn--secondary bh-btn--sm">Save</button>
+                <span class="w-full text-xs text-slate-500">Off: page views run due tasks whenever no cron has run for three minutes, so nothing is missed if the cron stops. On: they never do; tasks wait for the cron.</span>
+            </form>
+        </div>
         <?php $failing = $cron['failing'] ?? []; if ($failing): ?>
         <div class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3" id="cron-failing">
             <div class="text-sm font-semibold text-red-800 flex items-center gap-1.5"><?= icon('exclamation-triangle', 'w-4 h-4') ?> <?= count($failing) ?> scheduled task<?= count($failing) === 1 ? ' is' : 's are' ?> failing</div>

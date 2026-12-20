@@ -118,8 +118,18 @@ For punctual execution, point a real crontab at the token URL shown in
 * * * * * curl -s "https://example.com/api/v1/schedule/run?token=..."
 ```
 
+Once a cron runs (1.4.2), page views stop running tasks: every cron run is
+recorded, and while the last one is under three minutes old no sweep starts
+after a page, so a slow task never holds a web worker or its database
+connection. If the cron stops, page views take over again by themselves.
+"Run tasks only from cron" on Admin → System turns the page sweeps off for
+good. A CLI script that calls `SchedulerService::runDue(true)` counts as a
+cron run too.
+
 Other guarantees: one sweep at a time (non-blocking `flock`, so requests never
-queue behind a slow task), at most 5 tasks per sweep, and `next_run_at` advances
+queue behind a slow task), at most 5 tasks per page sweep (a cron run does up
+to 50 within 45 seconds, and takes tasks due within the next 15 seconds, so a
+cron that starts a moment early doesn't delay them a minute), and `next_run_at` advances
 even when a handler throws — otherwise a permanently failing task would retry on
 every sweep forever. Failures are logged and counted on the task row.
 

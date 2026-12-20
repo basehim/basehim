@@ -54,11 +54,12 @@ class SystemController extends Controller
      * time, and app tasks run, even when nobody visits. The URL carries the
      * scheduler's secret token; this page needs manage_settings.
      *
-     * @return array{url:string,last_sweep:string,scheduled:int,next_at:?string,failing:array}
+     * @return array{url:string,last_sweep:string,last_cron:string,cron_active:bool,cron_only:bool,scheduled:int,next_at:?string,failing:array}
      */
     private function cronInfo(): array
     {
-        $out = ['url' => '', 'last_sweep' => '', 'scheduled' => 0, 'next_at' => null, 'failing' => []];
+        $out = ['url' => '', 'last_sweep' => '', 'last_cron' => '', 'cron_active' => false, 'cron_only' => false,
+                'scheduled' => 0, 'next_at' => null, 'failing' => []];
         try {
             /** @var \App\Services\SchedulerService $scheduler */
             $scheduler = $this->app->make(\App\Services\SchedulerService::class);
@@ -67,6 +68,10 @@ class SystemController extends Controller
             $base = defined('BASEHIM_BASE') ? (string) BASEHIM_BASE : '';
             $out['url'] = $scheme . '://' . $host . $base . '/api/v1/schedule/run?token=' . rawurlencode($scheduler->cronToken());
             $out['last_sweep'] = $scheduler->lastSweep();
+            // 1.4.2: who runs the tasks, the real cron or page views.
+            $out['last_cron'] = $scheduler->lastCron();
+            $out['cron_active'] = $scheduler->cronActive();
+            $out['cron_only'] = $scheduler->cronOnly();
             $db = $this->app->make(\App\Core\Database::class);
             $row = $db->selectOne("SELECT COUNT(*) AS n, MIN(published_at) AS next_at FROM {posts}
                                     WHERE status = 'scheduled' AND deleted_at IS NULL");
@@ -76,6 +81,24 @@ class SystemController extends Controller
             $out['failing'] = $scheduler->failingTasks();
         } catch (\Throwable) {}
         return $out;
+    }
+
+    /**
+     * POST /admin/system/scheduler — "Run tasks only from cron" (1.4.2). Off:
+     * page views run due tasks whenever no cron has run for three minutes.
+     */
+    public function saveScheduler(Request $request): Response
+    {
+        if (!$this->verifyCsrf($request)) { $this->flash('error', 'Security check failed.'); return $this->back(); }
+        $on = (string) $request->input('cron_only', '0') === '1';
+        $scheduler = $this->app->make(\App\Services\SchedulerService::class);
+        $scheduler->setCronOnly($on);
+        \App\Services\ActivityLogService::record($this->userId(), 'system.scheduler', 'setting', null,
+            $on ? 'Scheduled tasks run only from cron' : 'Page views may run scheduled tasks when no cron runs');
+        $msg = $on ? 'Scheduled tasks now run only from cron.' : 'Page views run scheduled tasks again when no cron has run for three minutes.';
+        if ($on && !$scheduler->cronActive()) $msg .= ' No cron has run in the last three minutes: until one does, scheduled tasks will not run.';
+        $this->flash($on && !$scheduler->cronActive() ? 'warning' : 'success', $msg);
+        return $this->redirect('/admin/system#cron');
     }
 
     /** GET /admin/system/log?name=basehim-YYYY-MM-DD.log — tail a log file. */

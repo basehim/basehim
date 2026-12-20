@@ -25,6 +25,16 @@ use App\Core\Logger;
  * asking for hourly on a quiet site gets "hourly, whenever someone next shows
  * up". Anything needing punctuality wants the real cron URL.
  *
+ * When the real cron is running (1.4.2), page requests leave the work to it:
+ * every cron run stamps storage/locks/scheduler-last-cron, and while that is
+ * under CRON_FRESH_SECONDS old no sweep runs after a page. A slow task then
+ * never ties up a web worker and its database connection. If the cron stops,
+ * pages take over again by themselves once the stamp goes stale. The setting
+ * scheduler.cron_only (Admin → System) turns the page sweeps off for good.
+ * A cron run also does more than a page sweep: up to MAX_PER_CRON_SWEEP tasks
+ * within CRON_BUDGET_SECONDS, and tasks due within CRON_GRACE_SECONDS count
+ * as due, so a cron that starts a moment early doesn't push a task a minute.
+ *
  * Concurrency: an exclusive flock over one file. Two simultaneous requests
  * cannot both run the queue, so a slow task can't be started twice and stack
  * up. The lock is non-blocking — a request that can't get it just moves on
@@ -43,6 +53,23 @@ class SchedulerService
     /** Tasks run in a single sweep, so one request can't run away. */
     private const MAX_PER_SWEEP = 5;
 
+    /**
+     * 1.4.2: a cron run is its own process, paced from outside, so it may do
+     * more: tasks up to this many, while under the time budget (kept below
+     * the one-minute cron period, so runs don't queue behind the lock).
+     */
+    private const MAX_PER_CRON_SWEEP = 50;
+    private const CRON_BUDGET_SECONDS = 45;
+
+    /** A cron run also takes tasks due within this many seconds. */
+    private const CRON_GRACE_SECONDS = 15;
+
+    /**
+     * While the last cron run is newer than this, page requests don't sweep
+     * (1.4.2). Three missed minutes and pages take over again.
+     */
+    public const CRON_FRESH_SECONDS = 180;
+
     /** A task exceeding this is logged as a slow task. */
     private const SLOW_TASK_SECONDS = 10;
 
@@ -59,8 +86,11 @@ class SchedulerService
     /** slug => [key => callable] */
     private array $handlers = [];
 
-    /** Set once the shutdown hook is installed. */
+    /** Set once armSweep() has decided, for this request. */
     private bool $sweepArmed = false;
+
+    /** Whether it installed the after-response sweep (false while a cron runs). */
+    private bool $sweepRegistered = false;
 
     /** @var array<string, array{0:int,1:callable}> core tasks, registered when a sweep runs */
     private array $coreTasks = [];
@@ -204,13 +234,17 @@ class SchedulerService
     {
         if ($this->sweepArmed) return;
         $this->sweepArmed = true;
+        // The real cron does the work (1.4.2): nothing to run after this page.
+        if (!$this->pageSweepsAllowed()) return;
+        $this->sweepRegistered = true;
 
         register_shutdown_function(function (): void {
             try {
                 if (function_exists('fastcgi_finish_request')) {
                     @fastcgi_finish_request();
                 }
-                $this->runDue();
+                // Checked again: the cron may have run while this page was built.
+                if ($this->pageSweepsAllowed()) $this->runDue();
             } catch (\Throwable $e) {
                 $this->quietLog('Scheduler sweep failed: ' . $e->getMessage());
             }
@@ -220,14 +254,22 @@ class SchedulerService
     /**
      * Run every task that is due.
      *
-     * @param bool $ignoreThrottle True for the real-cron endpoint, which is
-     *                             already externally paced and shouldn't be
-     *                             skipped because a page view swept recently.
+     * @param bool $ignoreThrottle True for a real cron run (the cron URL, or
+     *                             a CLI runner script), which is already
+     *                             externally paced and shouldn't be skipped
+     *                             because a page view swept recently. It also
+     *                             stamps the cron as alive (1.4.2), so page
+     *                             requests stop sweeping, and may run more.
      * @return array{ran:int, skipped:int, failed:int, tasks:array}
      */
     public function runDue(bool $ignoreThrottle = false): array
     {
         $result = ['ran' => 0, 'skipped' => 0, 'failed' => 0, 'tasks' => []];
+        $cron = $ignoreThrottle;
+
+        // Stamped before the lock: a cron that finds a page sweep holding it
+        // is still alive, and pages should stop starting sweeps.
+        if ($cron) $this->recordCron();
 
         if (!$ignoreThrottle && !$this->throttlePassed()) {
             return $result;
@@ -238,48 +280,65 @@ class SchedulerService
 
         try {
             $this->registerCoreTasks();
-            $now = date('Y-m-d H:i:s');
-            // Only tasks whose handler is registered this request (1.2.73,
-            // BH-023). Rows of an app that is switched off, quarantined or
-            // uninstalled stay due and untouched; selected first by age, five
-            // of them used to fill every sweep and no other task ever ran.
-            [$owned, $params] = $this->registeredFilter();
-            if ($owned === null) {
-                return $result;
-            }
-            $params['now'] = $now;
-            $leaseFree = '';
-            if ($this->hasLeases()) {
-                // A run still holding its lease is not due again (1.2.75).
-                $leaseFree = ' AND (locked_until IS NULL OR locked_until <= :lnow)';
-                $params['lnow'] = $now;
-            }
-            $due = $this->db->select(
-                'SELECT * FROM {scheduled_tasks}
-                  WHERE next_run_at <= :now' . $leaseFree . ' AND (' . $owned . ')
-               ORDER BY next_run_at ASC
-                  LIMIT ' . self::MAX_PER_SWEEP,
-                $params
-            );
+            $started = microtime(true);
+            $limit = $cron ? self::MAX_PER_CRON_SWEEP : self::MAX_PER_SWEEP;
+            $done = [];
+            while (true) {
+                $now = date('Y-m-d H:i:s', time() + ($cron ? self::CRON_GRACE_SECONDS : 0));
+                // Only tasks whose handler is registered this request (1.2.73,
+                // BH-023). Rows of an app that is switched off, quarantined or
+                // uninstalled stay due and untouched; selected first by age, five
+                // of them used to fill every sweep and no other task ever ran.
+                [$owned, $params] = $this->registeredFilter();
+                if ($owned === null) {
+                    return $result;
+                }
+                $params['now'] = $now;
+                $leaseFree = '';
+                if ($this->hasLeases()) {
+                    // A run still holding its lease is not due again (1.2.75).
+                    $leaseFree = ' AND (locked_until IS NULL OR locked_until <= :lnow)';
+                    // Leases by the real clock: the grace is only for due times.
+                    $params['lnow'] = date('Y-m-d H:i:s');
+                }
+                // A task is run at most once per sweep, however short its interval.
+                $notDone = '';
+                if ($done) $notDone = ' AND id NOT IN (' . implode(',', array_map('intval', array_keys($done))) . ')';
+                $batch = min(self::MAX_PER_SWEEP, $limit - count($done));
+                $due = $batch > 0 ? $this->db->select(
+                    'SELECT * FROM {scheduled_tasks}
+                      WHERE next_run_at <= :now' . $leaseFree . $notDone . ' AND (' . $owned . ')
+                   ORDER BY next_run_at ASC
+                      LIMIT ' . $batch,
+                    $params
+                ) : [];
 
-            foreach ($due as $task) {
-                $slug = (string) $task['app_slug'];
-                $key  = (string) $task['task_key'];
+                foreach ($due as $task) {
+                    $slug = (string) $task['app_slug'];
+                    $key  = (string) $task['task_key'];
+                    $done[(int) $task['id']] = true;
+                    if ($cron && microtime(true) - $started >= self::CRON_BUDGET_SECONDS) break 2;
 
-                if (!isset($this->handlers[$slug][$key])) {
-                    // The owning app isn't booted this request. Leave the row
-                    // untouched so it runs when the app is next active.
-                    $result['skipped']++;
-                    continue;
+                    if (!isset($this->handlers[$slug][$key])) {
+                        // The owning app isn't booted this request. Leave the row
+                        // untouched so it runs when the app is next active.
+                        $result['skipped']++;
+                        continue;
+                    }
+
+                    $outcome = $this->execute($task, $this->handlers[$slug][$key]);
+                    if (!empty($outcome['claimed_elsewhere'])) {
+                        $result['skipped']++;
+                        continue;
+                    }
+                    $result['tasks'][] = $outcome;
+                    $outcome['ok'] ? $result['ran']++ : $result['failed']++;
                 }
 
-                $outcome = $this->execute($task, $this->handlers[$slug][$key]);
-                if (!empty($outcome['claimed_elsewhere'])) {
-                    $result['skipped']++;
-                    continue;
-                }
-                $result['tasks'][] = $outcome;
-                $outcome['ok'] ? $result['ran']++ : $result['failed']++;
+                // A page sweep stops after one batch; a cron run goes on while
+                // there is more due and time left.
+                if (!$cron || count($due) < $batch || count($done) >= $limit
+                    || microtime(true) - $started >= self::CRON_BUDGET_SECONDS) break;
             }
 
             $this->recordSweep();
@@ -611,6 +670,65 @@ class SchedulerService
     private static function sweepFile(): string
     {
         return BASEHIM_ROOT . '/storage/locks/scheduler-last-sweep';
+    }
+
+    // ------------------------------------------------------------------
+    // Real cron (1.4.2)
+    // ------------------------------------------------------------------
+
+    /** When a real cron last ran ('' = never), from storage/locks/scheduler-last-cron. */
+    public function lastCron(): string
+    {
+        $file = self::cronFile();
+        return is_file($file) ? trim((string) @file_get_contents($file)) : '';
+    }
+
+    /** Is a real cron running: did it run within CRON_FRESH_SECONDS? */
+    public function cronActive(): bool
+    {
+        // The file's time, not its text: one stat, no read, on every request.
+        $t = @filemtime(self::cronFile());
+        return $t !== false && (time() - $t) < self::CRON_FRESH_SECONDS;
+    }
+
+    /** "Run tasks only from cron" (Admin → System). */
+    public function cronOnly(): bool
+    {
+        try {
+            return (string) $this->settings->get('scheduler', 'cron_only', '0') === '1';
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    public function setCronOnly(bool $on): void
+    {
+        $this->settings->set('scheduler', 'cron_only', $on ? '1' : '0');
+    }
+
+    /**
+     * May a page request run the queue after its response? Not while a real
+     * cron is running, and never when "only from cron" is on.
+     */
+    public function pageSweepsAllowed(): bool
+    {
+        if ($this->cronActive()) return false;
+        return !$this->cronOnly();
+    }
+
+    private function recordCron(): void
+    {
+        $file = self::cronFile();
+        $dir = dirname($file);
+        if (!is_dir($dir)) @mkdir($dir, 0755, true);
+        $tmp = $file . '.' . bin2hex(random_bytes(4));
+        if (@file_put_contents($tmp, date('Y-m-d H:i:s')) !== false && @rename($tmp, $file)) return;
+        @unlink($tmp);
+    }
+
+    private static function cronFile(): string
+    {
+        return BASEHIM_ROOT . '/storage/locks/scheduler-last-cron';
     }
 
     private function sanitizeKey(string $key): string
