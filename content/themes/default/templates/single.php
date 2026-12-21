@@ -62,18 +62,11 @@
     <!-- Content -->
     <div class="prose prose-slate prose-lg max-w-none prose-headings:font-serif prose-headings:tracking-tight prose-a:text-brand-600 prose-a:no-underline hover:prose-a:underline prose-code:bg-slate-100 prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 prose-code:text-sm prose-code:font-mono">
         <?php
-        $format = $post['content_format'] ?? 'html';
-        if ($format === 'markdown') {
-            // Minimal: just escape and nl2br; in production use Parsedown
-            echo nl2br(htmlspecialchars($post['content']));
-        } elseif ($format === 'blocks') {
-            // Blocks are server-rendered to safe HTML by the core
-            // `post.content` filter (App\Services\BlockRenderer) before the
-            // template runs — output as-is.
-            echo $post['content'];
-        } else {
-            echo $post['content']; // HTML, raw
-        }
+        // Every format is already HTML here: core's `post.content` filter
+        // renders Markdown and blocks before the template runs (and apps add
+        // their own markup through it). Escaping Markdown again showed
+        // visitors raw tags (1.4.3, BH-DEC-04).
+        echo $post['content'];
         ?>
     </div>
 

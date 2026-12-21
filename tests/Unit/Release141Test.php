@@ -54,9 +54,9 @@ test('1.4.1: visitorIpOf() gives each visitor behind a trusted proxy their own a
 
 test('1.4.1: the admin sign-in limits key on the visitor, not the proxy (BH-DEC-03)', function () {
     r141_with_proxies('127.0.0.1', function () {
-        $ref = new \ReflectionMethod(\App\Http\Controllers\Admin\AuthController::class, 'clientIp');
-        $ref->setAccessible(true);
-        $ctrl = (new \ReflectionClass(\App\Http\Controllers\Admin\AuthController::class))->newInstanceWithoutConstructor();
+        // Since 1.4.3 the sign-in rules live in AuthFlowService (BH-DEC-12).
+        $ref = new \ReflectionMethod(\App\Services\AuthFlowService::class, 'ip');
+        $ctrl = null;
         $one = new Request('POST', '/admin/forgot-password', [], [], [], [], ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.1'], []);
         $two = new Request('POST', '/admin/forgot-password', [], [], [], [], ['REMOTE_ADDR' => '127.0.0.1', 'HTTP_X_FORWARDED_FOR' => '203.0.113.2'], []);
         assert_same('203.0.113.1', $ref->invoke($ctrl, $one));
@@ -65,7 +65,7 @@ test('1.4.1: the admin sign-in limits key on the visitor, not the proxy (BH-DEC-
 });
 
 test('1.4.1: no limit in the sign-in controllers or comment checks reads REMOTE_ADDR directly (BH-DEC-03)', function () {
-    foreach (['app/Http/Controllers/Admin/AuthController.php', 'app/Http/Controllers/Api/AuthController.php', 'app/Services/CommentService.php'] as $f) {
+    foreach (['app/Http/Controllers/Admin/AuthController.php', 'app/Services/AuthFlowService.php', 'app/Http/Controllers/Api/AuthController.php', 'app/Services/CommentService.php'] as $f) {
         assert_not_contains("\$_SERVER['REMOTE_ADDR']", (string) file_get_contents(BASEHIM_ROOT . '/' . $f), $f . ' uses Request::visitorIp()');
     }
 });

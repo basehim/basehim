@@ -311,6 +311,37 @@ final class Router
         return isset($this->routeKeys[self::routeKey($owner, $area, $methods, $pattern)]);
     }
 
+    /**
+     * What a route's middleware checks (1.4.3, BH-DEC-08), for the app
+     * health report: 'api' (API key or token), 'session' (signed in),
+     * capabilities, and whether a group adds anything else. A route an app
+     * puts in routeGroup(['middleware' => [Authenticate:api]]) was listed as
+     * public with no checks.
+     *
+     * @return array{auth: ?string, capabilities: list<string>, other: list<string>}
+     */
+    public static function middlewareChecks(array $middleware): array
+    {
+        $out = ['auth' => null, 'capabilities' => [], 'other' => []];
+        foreach ($middleware as $mw) {
+            if (!is_string($mw) || $mw === '') { $out['other'][] = 'custom'; continue; }
+            [$class, $arg] = array_pad(explode(':', $mw, 2), 2, '');
+            $short = substr($class, (int) strrpos('\\' . $class, '\\'));
+            if ($short === 'Authenticate') {
+                $out['auth'] = $arg === 'api' ? 'api' : ($out['auth'] ?? 'session');
+            } elseif ($short === 'CheckCapability') {
+                foreach (explode(',', $arg) as $c) if (trim($c) !== '') $out['capabilities'][] = trim($c);
+            } elseif ($short === 'AdminAreaPolicy') {
+                $out['other'][] = 'admin area';
+            } elseif (in_array($short, ['Idempotency', 'Cors', 'SiteRouteGuard'], true)) {
+                continue;
+            } else {
+                $out['other'][] = $short;
+            }
+        }
+        return $out;
+    }
+
     private static function hasAdminAuth(array $middleware): bool
     {
         foreach ($middleware as $mw) {

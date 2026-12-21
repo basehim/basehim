@@ -17,11 +17,16 @@ class CommentController extends Controller
 {
     public function store(Request $request): Response
     {
+        // Since 1.4.3 a visitor reads posts without a session (BH-DEC-10),
+        // and the form's script fetches a token before sending. A browser
+        // without script sends none the first time; it has a session now,
+        // so the page it comes back to carries a token.
+        $hadSession = Session::exists();
         $session = $this->app->make(Session::class);
         $isAjax = $this->isAjax($request);
 
         if (!$this->verifyCsrf($request)) {
-            return $this->respond($isAjax, 'error', 'Security check failed.', $this->backTo($request), 419);
+            return $this->respond($isAjax, 'error', $hadSession ? 'Security check failed.' : 'Your session started just now. Please send your comment again.', $this->backTo($request), 419);
         }
 
         /** @var SettingService $settings */

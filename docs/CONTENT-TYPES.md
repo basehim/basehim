@@ -57,7 +57,7 @@ and `_` and becomes `posts.type`. `post` and `page` are core's.
 | `searchable` | `public` | Whether published items appear in site search |
 | `menu` | `true` | `false` hides it from the sidebar; a string names the sidebar section |
 | `capability_type` | `post` | Capability family: `edit_posts`, `publish_posts` … |
-| `schema` | `Article` | The schema.org type of one item in the page's JSON-LD (1.4.0): `SoftwareSourceCode`, `Event`, `Recipe`, `Product`, … (`PostTypeRegistry::SCHEMA_TYPES`), or `none` for no item node. Filter `seo.jsonld.type` to decide per item |
+| `schema` | `Article` | The schema.org type of one item in the page's JSON-LD (1.4.0): `SoftwareSourceCode`, `Event`, `Recipe`, `Product`, … (`PostTypeRegistry::SCHEMA_TYPES`), or `none` for no item node. Since 1.4.3 a type that is not a creative work (`Product`, `Event`, `Place`, `LocalBusiness`, `Person`, `Organization`, `Service`, …) gets `name`, `description`, `image` and `url`, without `headline`, `author` or dates; add `offers`, `startDate` and the like with the `seo.jsonld` filter. Filter `seo.jsonld.type` to decide per item |
 | `breadcrumb` | archive | The breadcrumb's middle steps (1.4.0): a taxonomy key (Home › Projects › its first term › item), `false` for Home › item, or `['archive' => bool, 'taxonomy' => key]` |
 
 A prefix that is one of core's paths (`admin`, `api`, `posts`, `page`,

@@ -225,7 +225,11 @@ class PostService
             $payload['parent_id'] = $data['parent_id'] ? (int)$data['parent_id'] : null;
         }
         $locked = false;
-        if (isset($data['slug'])) {
+        // An empty slug (or one with no letters or digits) keeps the current
+        // one (1.4.3, BH-DEC-06): it used to
+        // become "n-a" (Helpers::slug('')), moving the item to /n-a and
+        // redirecting its real address there.
+        if (isset($data['slug']) && preg_match('/[\p{L}\p{N}]/u', (string) $data['slug'])) {
             $slug = Helpers::slug($data['slug'], '-', true);
             $locked = $this->slugLock();
             $payload['slug'] = $this->resolveSlug($slug, $existing['type'], $id);

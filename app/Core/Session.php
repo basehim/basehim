@@ -6,6 +6,29 @@ namespace App\Core;
 
 final class Session
 {
+    /**
+     * Is there a session to read, without starting one (1.4.3)? True when
+     * one is running or the visitor sent a session cookie. Creating a
+     * Session starts one, which sends a cookie and makes the page uncacheable;
+     * check this first on pages anonymous visitors see.
+     */
+    public static function exists(): bool
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) return true;
+        $name = session_name() ?: 'PHPSESSID';
+        return isset($_COOKIE[$name]) && $_COOKIE[$name] !== '';
+    }
+
+    /**
+     * A flash message if there is a session, else $default, never starting
+     * one (1.4.3).
+     */
+    public static function peekFlash(string $key, mixed $default = null): mixed
+    {
+        if (!self::exists()) return $default;
+        return Application::getInstance()->make(self::class)->getFlash($key, $default);
+    }
+
     public function __construct()
     {
         if (session_status() === PHP_SESSION_NONE) {

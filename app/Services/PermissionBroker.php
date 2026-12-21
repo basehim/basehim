@@ -59,6 +59,7 @@ class PermissionBroker
         'users.read'       => ['Read users',          'View accounts, roles and email addresses. Password hashes are never exposed.', 'medium'],
         'users.write'      => ['Create & edit users', 'Create accounts and change existing ones, including roles.', 'high'],
         'users.delete'     => ['Delete users',        'Permanently remove accounts.', 'high'],
+        'users.sign_in'    => ['Sign people in',      'Sign a visitor in as an existing account, for an app with its own sign-in page. Never accounts that can manage the site.', 'high'],
 
         'comments.read'     => ['Read comments',      'View comments in every status, including spam.', 'low'],
         'comments.write'    => ['Post comments',      'Create comments, bypassing the spam guard.', 'medium'],
@@ -284,6 +285,7 @@ class PermissionBroker
         'users.read'        => 'See the people who have accounts and their roles. Passwords are never shared.',
         'users.write'       => 'Add accounts and change existing ones.',
         'users.delete'      => 'Remove accounts.',
+        'users.sign_in'     => 'Sign visitors in to their accounts from its own sign-in page. It can\'t sign anyone in as an administrator.',
         'comments.read'     => 'See comments on your site.',
         'comments.write'    => 'Post comments.',
         'comments.moderate' => 'Approve, unapprove and remove comments.',

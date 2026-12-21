@@ -181,7 +181,14 @@ ordered best match first unless Settings → Search says newest first. See
 [SEARCH.md](SEARCH.md).
 
 Single templates (`single`, `page`): `$post`, with `content` already rendered to
-HTML whatever format it was written in.
+HTML whatever format it was written in. Print it as it is (`<?= $post['content'] ?>`):
+escaping it again shows visitors raw tags, as the default theme did with
+Markdown up to 1.4.2. They also get `$csrf`, which since 1.4.3 is an object
+that becomes the token only when printed (`<?= htmlspecialchars((string) $csrf) ?>`):
+reading a post no longer starts a session for anonymous visitors, so pages
+stay cacheable. Cast it with `(string)` if your template declares
+`strict_types`. Read a flash message with `\App\Core\Session::peekFlash('_flash')`,
+which never starts a session.
 
 Every time in `$post`, `$posts`, `$comments` and the rest
 (`published_at`, `created_at`, `updated_at`) is **UTC**. Show it with
@@ -596,7 +603,9 @@ Core provides the comment form. One call, wherever the template has the post:
 ```
 
 It carries everything the comment handler checks (the CSRF token, the post id,
-the reply target and the spam honeypot) and submits without a page reload. A
+the reply target and the spam honeypot) and submits without a page reload.
+For a visitor with no session the page carries no token; the form fetches
+one when it is sent (1.4.3), so reading a post sets no cookie. A
 theme that builds its own form has to get every one of those right. A missing
 token means a rejected comment, and a missing honeypot means a spam filter that
 never fires.

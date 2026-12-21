@@ -855,9 +855,15 @@ final class DeclarationCheck
 
     private function inside(string $file, string $dir): bool
     {
-        $file = str_replace('\\', '/', $file);
-        $dir = rtrim(str_replace('\\', '/', $dir), '/') . '/';
-        return $file !== '' && str_starts_with($file, $dir);
+        if ($file === '') return false;
+        $norm = static fn(string $p): string => str_replace('\\', '/', $p);
+        if (str_starts_with($norm($file), rtrim($norm($dir), '/') . '/')) return true;
+        // PHP reports a loaded class's file by its resolved path, so an app
+        // reached through a symlinked folder looked foreign to itself and was
+        // switched off at validation (1.4.3, BH-DEC-11). Compare real paths.
+        $rf = @realpath($file);
+        $rd = @realpath($dir);
+        return $rf !== false && $rd !== false && str_starts_with($norm($rf), rtrim($norm($rd), '/') . '/');
     }
 
     private function rel(string $file): string

@@ -239,8 +239,21 @@ $canAct = $status !== 'missing';
                     <tr>
                         <td class="py-1.5 pr-3 font-mono text-slate-700"><?= $h(implode(', ', $r['methods'])) ?></td>
                         <td class="py-1.5 pr-3 font-mono text-slate-900 break-all"><?= $h($r['pattern']) ?><?php if ($r['name']): ?> <span class="text-slate-400">(<?= $h($r['name']) ?>)</span><?php endif; ?></td>
-                        <td class="py-1.5 pr-3 text-slate-600"><?= $h(['admin' => 'Admin', 'site' => 'Public', 'legacy' => 'Public (get/post helper)'][$r['area']] ?? $r['area']) ?></td>
-                        <td class="py-1.5 text-slate-600"><?= $h(implode(', ', array_filter([$r['area'] === 'admin' ? 'sign-in, app access' : null, $r['auth'] ? 'sign-in' : null, $r['csrf'] ? 'CSRF' : null])) ?: '—') ?></td>
+                        <?php
+                        $mwAuth = $r['mw_auth'] ?? null;
+                        $kind = $r['area'] === 'legacy' && $mwAuth === 'api' ? 'API' : ($r['area'] === 'legacy' && $mwAuth === 'session' ? 'Signed-in route' : (['admin' => 'Admin', 'site' => 'Public', 'legacy' => 'Public (get/post helper)'][$r['area']] ?? $r['area']));
+                        $checks = array_filter([
+                            $r['area'] === 'admin' ? 'sign-in, app access' : null,
+                            $r['area'] !== 'admin' && $mwAuth === 'api' ? 'API authentication' : null,
+                            $r['area'] !== 'admin' && $mwAuth === 'session' ? 'sign-in' : null,
+                            $r['auth'] ? 'sign-in' : null,
+                            !empty($r['capabilities']) ? 'capability ' . implode(', ', $r['capabilities']) : null,
+                            !empty($r['mw_other']) ? implode(', ', array_unique($r['mw_other'])) : null,
+                            $r['csrf'] ? 'CSRF' : null,
+                        ]);
+                        ?>
+                        <td class="py-1.5 pr-3 text-slate-600"><?= $h($kind) ?></td>
+                        <td class="py-1.5 text-slate-600"><?= $h(implode(', ', array_unique($checks)) ?: '—') ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

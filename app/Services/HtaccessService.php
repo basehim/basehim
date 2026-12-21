@@ -78,10 +78,27 @@ final class HtaccessService
         $app = '';
         try { $app = (string) (\App\Core\Env::get('APP_URL', '') ?? ''); } catch (\Throwable) {}
         $c = CanonicalOrigin::compute($app, $host, $forceHttps);
-        if ($c['host'] !== null) {
+        // The host is written in only once Basehim has fetched it and found
+        // this install there (CanonicalHost::verify()). A literal rule sends
+        // every other host to it, so a stale APP_URL (a staging or cPanel
+        // temporary address left after a move) would send the whole live
+        // site away. Until then, the generic rules: they only add or remove
+        // www and switch to HTTPS on whatever host was asked for.
+        if ($c['host'] !== null && self::hostVerified((string) $c['host'])) {
             return $this->literalBlock((string) $c['host'], (string) $c['scheme'], $wantWww || $wantNoWww, $forceHttps);
         }
         return $this->genericBlock($wantWww, $wantNoWww, $forceHttps);
+    }
+
+    /** Has the address check (Settings → Permalinks) passed for exactly this host? */
+    private static function hostVerified(string $host): bool
+    {
+        try {
+            $chk = CanonicalOrigin::check();
+            return ($chk['state'] ?? '') === 'ok' && strtolower((string) ($chk['host'] ?? '')) === strtolower($host);
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /** The 1.4.0 rules: the canonical host written in, every variant one hop. */
@@ -189,13 +206,48 @@ final class HtaccessService
         $st = $this->status();
         if (!$st['exists'] || !$st['writable']) return 'unwritable';
         if ($this->drift($pref, $https)['state'] === 'in_sync') return 'already';
-        $verify = null;
-        try {
-            $c = CanonicalOrigin::configured();
-            if ($c['origin'] !== null) $verify = $c['origin'] . '/';
-        } catch (\Throwable) {}
+        // Checked through the address the administrator is using right now:
+        // that is the host the new rules could send away. (The configured
+        // origin proves nothing: rules never redirect it to itself.)
+        $scheme = \App\Core\Request::serverIsSecure() ? 'https' : 'http';
+        $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+        $verify = $host !== '' ? $scheme . '://' . $host . (defined('BASEHIM_BASE') ? BASEHIM_BASE : '') . '/' : null;
+        if ($verify !== null && !filter_var($verify, FILTER_VALIDATE_URL)) $verify = null;
         $r = $this->apply($pref, $https, $verify);
         return $r['ok'] ? 'updated' : 'failed';
+    }
+
+    /**
+     * Safety net (1.4.3, BH-37): a block that sends every host to a named address
+     * which the address check has not confirmed is replaced with the
+     * generic rules. 1.4.0 to 1.4.2 could write the APP_URL host before checking it
+     * (BH-37), so a site whose APP_URL still named a staging or temporary
+     * address sent its visitors there. Runs on administrators' admin views
+     * and daily; cheap when nothing is wrong (one file read).
+     *
+     * @return string ok | repaired | failed | skipped
+     */
+    public function repairUnverified(): string
+    {
+        if ((string) $this->settings->get('redirects', 'server_rules', 'auto') !== 'auto') return 'skipped';
+        $path = $this->path();
+        if (!is_file($path)) return 'skipped';
+        $content = (string) @file_get_contents($path);
+        if (!preg_match('/' . preg_quote(self::BEGIN, '/') . '.*?' . preg_quote(self::END, '/') . '/s', $content, $m)) return 'ok';
+        if (!preg_match_all('#RewriteRule \^ https?://([a-z0-9.\-\[\]:]+)%\{REQUEST_URI\}#i', $m[0], $hosts)) return 'ok';
+        foreach (array_unique(array_map('strtolower', $hosts[1])) as $h) {
+            if (self::hostVerified($h)) continue;
+            if (!is_writable($path)) return 'failed';
+            $scheme = \App\Core\Request::serverIsSecure() ? 'https' : 'http';
+            $reqHost = (string) ($_SERVER['HTTP_HOST'] ?? '');
+            $verify = $reqHost !== '' ? $scheme . '://' . $reqHost . (defined('BASEHIM_BASE') ? BASEHIM_BASE : '') . '/' : null;
+            if ($verify !== null && !filter_var($verify, FILTER_VALIDATE_URL)) $verify = null;
+            $r = $this->apply((string) $this->settings->get('permalinks', 'canonical_host', 'none'),
+                (bool) $this->settings->get('permalinks', 'force_https', false), $verify);
+            $this->log('.htaccess named ' . $h . ', which the address check has not confirmed; replaced with the generic rules: ' . $r['message']);
+            return $r['ok'] ? 'repaired' : 'failed';
+        }
+        return 'ok';
     }
 
     /**

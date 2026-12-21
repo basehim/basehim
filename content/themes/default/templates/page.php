@@ -15,12 +15,9 @@
 
     <div class="prose prose-slate prose-lg max-w-none prose-headings:font-serif prose-headings:tracking-tight prose-a:text-brand-600 prose-a:no-underline hover:prose-a:underline prose-code:bg-slate-100 prose-code:rounded prose-code:px-1.5 prose-code:py-0.5">
         <?php
-        $format = $post['content_format'] ?? 'html';
-        if ($format === 'markdown') {
-            echo nl2br(htmlspecialchars($post['content']));
-        } else {
-            echo $post['content'];
-        }
+        // Already HTML for every format: core's `post.content` filter renders
+        // Markdown and blocks first (1.4.3, BH-DEC-04).
+        echo $post['content'];
         ?>
     </div>
 </article>

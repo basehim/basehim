@@ -225,6 +225,19 @@ arbitrary code execution, so a task whose app isn't booted is skipped, not fired
   menu), live panels, badges, notices and quick-search results to the bar
   signed-in managers see on the site. See [ADMIN-BAR.md](ADMIN-BAR.md).
 - **`users()` strips password hashes** from every return value.
+- **Signing someone in (1.4.3).** `users()->signIn($id, $remember = false)`
+  signs this browser in as an account the app has identified (a magic link,
+  a social login, its own sign-up): a new session and CSRF token, the
+  remember-me cookie when asked, and the activity log, as core's sign-in
+  page does. It needs `users.sign_in`, declared **and approved**, even in an
+  app that declares no other permission. It refuses accounts that are not
+  active and accounts that can manage the site (`manage_options`,
+  `manage_users`, `manage_apps`), which sign in only through core's page.
+  Returns `true` or `false`. For a password form use `AuthFlowService`
+  instead ([PUBLIC-ROUTES.md](PUBLIC-ROUTES.md)). Up to 1.4.2 an app's only
+  route was `AuthService::loginSession()` with a row from `users()`, and
+  that session ended on the next request; `loginSession()` now reads the
+  account again when the row has no password hash.
 - **Email verification (1.4.1).** `users()->markEmailVerified($id)` sets
   `users.email_verified_at` (pass `false` to clear it) and fires
   `user.email_verified` the first time; `users()->update($id, ['email_verified_at' => true])`

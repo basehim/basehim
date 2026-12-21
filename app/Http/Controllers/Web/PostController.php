@@ -113,7 +113,7 @@ class PostController extends Controller
                 'og_title' => !empty($seoMeta['og_title']) ? $seoMeta['og_title'] : $post['title'],
                 'og_description' => !empty($seoMeta['og_description']) ? $seoMeta['og_description'] : ($post['excerpt'] ?? ''),
             ],
-            'csrf' => $this->app->make(\App\Core\Session::class)->csrfToken(),
+            'csrf' => new \App\Core\LazyCsrf(),   // no session until a theme prints it (1.4.3, BH-DEC-10)
         ]);
     }
 }

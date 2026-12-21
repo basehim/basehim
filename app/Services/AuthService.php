@@ -68,10 +68,44 @@ class AuthService
     }
 
     /**
+     * Set or clear (negative $days) a sign-in cookie: HttpOnly, SameSite=Lax,
+     * Secure on HTTPS, scoped to the install (1.4.3, BH-DEC-12; was private
+     * to the sign-in controller).
+     */
+    public static function setCookie(string $name, string $value, int $days): void
+    {
+        if (headers_sent()) return;
+        $basePath = defined('BASEHIM_BASE') ? (rtrim((string) BASEHIM_BASE, '/') ?: '/') : '/';
+        setcookie($name, $value, [
+            'expires'  => $days < 0 ? time() - 3600 : time() + $days * 86400,
+            'path'     => $basePath,
+            'secure'   => \App\Core\Request::serverIsSecure(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    /** The remember-me cookie, with a token from AuthSecurityService::issueRemember(); '' and -1 clear it. */
+    public static function setRememberCookie(string $token, int $days = 30): void
+    {
+        self::setCookie(AuthSecurityService::REMEMBER_COOKIE, $token, $days);
+    }
+
+    /**
      * Log in via session (admin panel).
+     *
+     * The session is bound to a fingerprint of the account's password hash.
+     * A row without it (the users() API never returns the hash) used to make
+     * a fingerprint from nothing, and the session died on the next request
+     * (1.4.3, BH-DEC-07): such a row is now read again from the database.
      */
     public function loginSession(array $user): void
     {
+        if (!array_key_exists('password_hash', $user) && !empty($user['id'])) {
+            $full = $this->db->selectOne('SELECT * FROM {users} WHERE id = :id AND deleted_at IS NULL', ['id' => (int) $user['id']]);
+            if (!$full) throw new \RuntimeException('No such account to sign in.');
+            $user = $full;
+        }
         $this->session->regenerate();
         // A new identity gets a new CSRF token. session_regenerate_id() keeps
         // the session's data, so without this the token minted for the

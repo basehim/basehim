@@ -863,17 +863,23 @@ if (!function_exists('bh_comment_form')) {
                 : '<p class="bh-comments-closed">' . $e($args['closed_text']) . '</p>';
         }
 
-        // Who is commenting — the same rule the handler applies.
+        // Who is commenting — the same rule the handler applies. A visitor
+        // with no session is nobody, and must not be given one just for
+        // reading the page (1.4.3, BH-DEC-10): that sent Set-Cookie and
+        // no-store on every post with comments open. Their form fetches a
+        // token from core.csrf when it is sent.
         $user = null;
-        try {
-            $user = $app->make(\App\Services\AuthService::class)->currentUser();
-            if ($user && ($user['status'] ?? '') !== 'active') $user = null;
-        } catch (\Throwable) {}
+        $csrf = '';
+        if (\App\Core\Session::exists()) {
+            try {
+                $user = $app->make(\App\Services\AuthService::class)->currentUser();
+                if ($user && ($user['status'] ?? '') !== 'active') $user = null;
+            } catch (\Throwable) {}
+            try {
+                $csrf = $app->make(\App\Core\Session::class)->csrfToken();
+            } catch (\Throwable) { $csrf = ''; }
+        }
         $userName = $user ? (trim((string) ($user['display_name'] ?? '')) ?: (string) ($user['username'] ?? '')) : '';
-
-        try {
-            $csrf = $app->make(\App\Core\Session::class)->csrfToken();
-        } catch (\Throwable) { $csrf = ''; }
 
         $base     = defined('BASEHIM_BASE') ? rtrim((string) BASEHIM_BASE, '/') : '';
         $required = (bool) $settings->get('discussion', 'require_email', true);
@@ -910,6 +916,7 @@ if (!function_exists('bh_comment_form')) {
         $h .= '<div class="bh-comment-form__status" data-bh-comment-status role="status" aria-live="polite" hidden></div>';
         $h .= '<form method="post" action="' . $e($base . '/comments') . '" class="' . $e($cls('bh-comment-form__form', $args['form_class'])) . '"'
             . ' data-bh-comment-form-el data-label-busy="' . $e($args['label_submitting']) . '"'
+            . ' data-bh-csrf-url="' . $e($base . \App\Core\Request::AJAX_PATH . '?action=core.csrf') . '"'
             . (function_exists('bh_ai_on') && bh_ai_on('webmcp_comments')
                 ? bh_webmcp_form('post_comment', 'Post a comment on "' . html_entity_decode((string) ($post['title'] ?? 'this article'), ENT_QUOTES) . '". Comments may be held for moderation. The visitor reviews the comment and sends it.')
                 : '')
@@ -1048,8 +1055,17 @@ if (!function_exists('bh_comment_form_assets')) {
   var wrap = wrapOf(form); var btn = form.querySelector('[data-bh-comment-submit]');
   var idle = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.textContent = form.getAttribute('data-label-busy') || idle; }
-  fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin',
-                       headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+  // A visitor without a session gets the page without a token (1.4.3):
+  // fetch one first, which starts the session only now.
+  var tok = form.querySelector('[name="_csrf"]');
+  var ready = (tok && tok.value === '' && form.getAttribute('data-bh-csrf-url'))
+   ? fetch(form.getAttribute('data-bh-csrf-url'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d && d.data && d.data.token) tok.value = d.data.token; })
+      .catch(function () {})
+   : Promise.resolve();
+  ready.then(function () { return fetch(form.action, { method: 'POST', body: new FormData(form), credentials: 'same-origin',
+                       headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }); })
    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, d: d }; }); })
    .then(function (res) {
     var d = res.d || {};

@@ -21,9 +21,10 @@ abstract class Controller
     protected function view(string $template, array $data = []): Response
     {
         $view = $this->app->make(View::class);
-        // Always provide flash if available
-        $session = $this->app->make(Session::class);
-        $flash = $session->getFlash('_flash');
+        // The flash message, if there is a session. Reading it must not start
+        // one: themes render through here, and a session for every anonymous
+        // visitor sent Set-Cookie and no-store on every page (1.4.3, BH-DEC-10).
+        $flash = Session::peekFlash('_flash');
         if ($flash && !isset($data['flash'])) {
             $data['flash'] = $flash;
         }

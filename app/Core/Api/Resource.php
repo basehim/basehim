@@ -146,6 +146,8 @@ abstract class Resource
             'emailExists' => 'users.read', 'usernameExists' => 'users.read',
             'create' => 'users.write', 'update' => 'users.write',
             'delete' => 'users.delete',
+            // signIn() checks users.sign_in itself, more strictly (1.4.3).
+            'signIn' => null,
             // can() only evaluates a capability against a row the caller
             // already holds, so it reveals nothing new.
             'can' => null,

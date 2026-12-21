@@ -133,6 +133,66 @@ class UsersApi extends Resource
         return $this->can($this->current(), $capability);
     }
 
+    /**
+     * Sign this browser in as an account (1.4.3, BH-DEC-07): for an app that
+     * owns the site's sign-in, such as a members area with its own form,
+     * a magic link or a social login. The app checks who the visitor is;
+     * core makes the session (a new session ID and CSRF token), sets the
+     * remember-me cookie when asked and writes the activity log, exactly as
+     * its own sign-in page does.
+     *
+     * Refused (false, with a line in the app's log) when:
+     *  - the app was not granted `users.sign_in`. Unlike other permissions,
+     *    this one must be declared and approved even by an app that declares
+     *    nothing else: an app with no permission list cannot use it;
+     *  - the account does not exist or is not active;
+     *  - the account can manage the site (manage_options, manage_users or
+     *    manage_apps): administrators sign in through core's sign-in page,
+     *    with its lockout and two-step checks, never through an app.
+     *
+     * For a password form, check the password with AuthFlowService::signIn()
+     * instead, which applies core's lockout and security question.
+     */
+    public function signIn(int $id, bool $remember = false): bool
+    {
+        if (!$this->signInGranted()) {
+            $this->log("Permission denied: 'users.sign_in' is required for signIn() and must be declared in the manifest and approved under Admin > Apps.",
+                ['permission' => 'users.sign_in', 'operation' => 'signIn'], 'warning');
+            return false;
+        }
+        try {
+            $user = $this->service()->find($id);
+            if (!is_array($user) || ($user['status'] ?? '') !== 'active') {
+                $this->log('signIn() refused: account ' . $id . ' does not exist or is not active.', [], 'warning');
+                return false;
+            }
+            foreach (['manage_options', 'manage_users', 'manage_apps'] as $cap) {
+                if (CheckCapability::userCan($user, $cap)) {
+                    $this->log('signIn() refused: account ' . $id . ' can manage the site and must sign in through the sign-in page.', [], 'warning');
+                    return false;
+                }
+            }
+            $this->make(\App\Services\AuthFlowService::class)->completeSignIn($user, $remember, 'Signed in by app ' . $this->slug);
+            return true;
+        } catch (\Throwable $e) {
+            $this->log('API signIn failed: ' . $e->getMessage(), [], 'warning');
+            return false;
+        }
+    }
+
+    /** users.sign_in must be declared AND approved; an unrestricted app does not get it. */
+    private function signInGranted(): bool
+    {
+        try {
+            $broker = $this->make(\App\Services\PermissionBroker::class);
+            return in_array('users.sign_in', $broker->declared($this->slug), true)
+                && $broker->hasConsented($this->slug)
+                && in_array('users.sign_in', $broker->grantedFor($this->slug), true);
+        } catch (\Throwable) {
+            return false;   // fail closed: this one signs people in
+        }
+    }
+
     /** Strip secrets before a row leaves the API. */
     private function safe(array $user): array
     {

@@ -20,6 +20,8 @@ use App\Services\TaxonomyRegistry;
  *                 address working, instead of one row per item.
  *  - server rules: once after the update, Basehim's .htaccess block is
  *                 rewritten in the 1.4.0 form (HtaccessService::upgrade()).
+ *  - every admin view and daily (1.4.3): a block naming a host the address
+ *                 check hasn't confirmed is replaced (repairUnverified()).
  *  - daily(): the .htaccess drift check, logged.
  */
 final class RedirectMaintenance
@@ -44,6 +46,16 @@ final class RedirectMaintenance
                 $this->log(".htaccess redirect rules after the 1.4.0 update: {$res}", $res === 'failed' ? 'warning' : 'info');
             }
         } catch (\Throwable $e) { $this->log('.htaccess upgrade failed: ' . $e->getMessage()); }
+        $this->repair();
+    }
+
+    /** BH-37: never leave .htaccess sending visitors to an unconfirmed host. */
+    private function repair(): void
+    {
+        try {
+            $res = Application::getInstance()->make(\App\Services\HtaccessService::class)->repairUnverified();
+            if ($res === 'repaired' || $res === 'failed') $this->log(".htaccess named an unconfirmed address: {$res}", $res === 'failed' ? 'warning' : 'info');
+        } catch (\Throwable $e) { $this->log('.htaccess repair failed: ' . $e->getMessage()); }
     }
 
     /**
@@ -86,6 +98,7 @@ final class RedirectMaintenance
     /** The daily core task: is .htaccess still as Basehim wrote it? */
     public function daily(): void
     {
+        $this->repair();
         try {
             $ht = Application::getInstance()->make(\App\Services\HtaccessService::class);
             $pref = (string) $this->settings->get('permalinks', 'canonical_host', 'none');

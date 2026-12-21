@@ -181,7 +181,7 @@ class ResolveController extends Controller
             'comments_count' => count($approvedComments),
             'comments_open'  => ($row['comment_status'] ?? 'closed') === 'open',
             'is_preview'     => $isPreview,
-            'csrf'           => $this->app->make(\App\Core\Session::class)->csrfToken(),
+            'csrf'           => new \App\Core\LazyCsrf(),   // no session until a theme prints it (1.4.3, BH-DEC-10)
             'seo'            => [
                 'title'       => !empty($seoMeta['meta_title']) ? $seoMeta['meta_title'] : $row['title'],
                 'description' => !empty($seoMeta['meta_description']) ? $seoMeta['meta_description'] : ($row['excerpt'] ?? ''),

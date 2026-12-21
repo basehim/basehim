@@ -432,10 +432,14 @@ class AppController extends Controller
             $router = $this->app->make(\App\Core\Router::class);
             foreach ($router->table()['routes'] as $r) {
                 if (($r['owner'] ?? null) !== $slug) continue;
+                // What protects it: site-route options, and since 1.4.3 the
+                // middleware of the group it sits in (BH-DEC-08).
+                $mw = \App\Core\Router::middlewareChecks((array) ($r['middleware'] ?? []));
                 $out['active'][] = [
                     'methods' => array_values(array_diff($r['methods'], ['HEAD'])) ?: $r['methods'],
                     'pattern' => $r['pattern'], 'area' => $r['area'] ?? '', 'name' => $r['options']['name'] ?? null,
                     'auth' => !empty($r['options']['auth']), 'csrf' => !empty($r['options']['csrf']),
+                    'mw_auth' => $mw['auth'], 'capabilities' => $mw['capabilities'], 'mw_other' => $mw['other'],
                 ];
             }
             foreach ($router->rejected($slug) as $r) {

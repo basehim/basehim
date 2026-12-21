@@ -24,9 +24,15 @@ function guest_comment(array $fields): array
     [$id, $slug] = open_post_for_comments();
     $b = new Browser(bh_env()['base_url']);
     $page = $b->request('GET', '/posts/' . $slug);
-    preg_match('/name="_csrf" value="([^"]+)"/', $page->body, $m);
+    preg_match('/name="_csrf" value="([^"]*)"/', $page->body, $m);
+    $token = html_entity_decode($m[1] ?? '');
+    // Since 1.4.3 a visitor without a session gets no token in the page; the
+    // form's script fetches one when sending, as here (BH-DEC-10).
+    if ($token === '' && preg_match('/data-bh-csrf-url="([^"]+)"/', $page->body, $u)) {
+        $token = (string) ($b->request('GET', html_entity_decode($u[1]), null, ['Accept' => 'application/json'])->json()['data']['token'] ?? '');
+    }
     $res = $b->request('POST', '/comments', http_build_query($fields + [
-        '_csrf' => html_entity_decode($m[1] ?? ''), 'post_id' => $id, 'content' => 'Nice post ' . bin2hex(random_bytes(3)),
+        '_csrf' => $token, 'post_id' => $id, 'content' => 'Nice post ' . bin2hex(random_bytes(3)),
         'author_name' => 'Visitor', 'author_email' => 'visitor@example.com',
     ]), ['Content-Type' => 'application/x-www-form-urlencoded', 'Accept' => 'application/json']);
     $row = bh_db()->selectOne('SELECT author_url FROM {comments} WHERE post_id = :p ORDER BY id DESC LIMIT 1', ['p' => $id]);

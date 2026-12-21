@@ -26,9 +26,11 @@ namespace App\Core\Ajax;
  *         'slug'    => ['type' => 'string', 'regex' => '/^[a-z0-9-]+$/'],
  *     ]
  *
- * Every field needs a type: string, int, number, bool, array (a list) or
- * object (named fields). Modifiers: required, nullable, min, max, in, email,
- * url, regex; and for containers items, fields and allow_unknown.
+ * Every field needs a type: string, int, number, bool, array (a list),
+ * object (named fields) or map (1.4.3: keys that are data, such as a
+ * product's chosen options {"colour": "Red"}; each value checked by items).
+ * Modifiers: required, nullable, min, max, in, email, url, regex; and for
+ * containers items, fields and allow_unknown.
  *
  *  - min/max bound a string's length in characters, an array's item count,
  *    or a number's value.
@@ -46,7 +48,7 @@ namespace App\Core\Ajax;
  */
 final class InputSchema
 {
-    private const TYPES = ['string', 'int', 'number', 'bool', 'array', 'object'];
+    private const TYPES = ['string', 'int', 'number', 'bool', 'array', 'object', 'map'];
     private const TYPE_ALIASES = ['integer' => 'int', 'boolean' => 'bool', 'float' => 'number', 'list' => 'array'];
     private const FLAGS = ['required', 'nullable', 'email', 'url', 'allow_unknown'];
     private const KEYS = ['type', 'required', 'nullable', 'min', 'max', 'in', 'email', 'url', 'regex', 'items', 'fields', 'allow_unknown'];
@@ -144,7 +146,7 @@ final class InputSchema
         $type = $spec['type'] ?? null;
         $type = is_string($type) ? (self::TYPE_ALIASES[$type] ?? $type) : $type;
         if (!in_array($type, self::TYPES, true)) {
-            throw new \InvalidArgumentException("Field '{$path}' needs a type (string, int, number, bool, array or object).");
+            throw new \InvalidArgumentException("Field '{$path}' needs a type (string, int, number, bool, array, object or map).");
         }
 
         $c = [
@@ -222,13 +224,13 @@ final class InputSchema
             $c['regex'] = $spec['regex'];
         }
 
-        if ($type === 'array') {
+        if ($type === 'array' || $type === 'map') {
             if (!isset($spec['items'])) {
-                throw new \InvalidArgumentException("Array field '{$path}' needs 'items' to say what it holds.");
+                throw new \InvalidArgumentException(ucfirst($type) . " field '{$path}' needs 'items' to say what it holds.");
             }
             $c['items'] = self::compileSpec($spec['items'], $path . '[]', $depth + 1);
         } elseif (isset($spec['items'])) {
-            throw new \InvalidArgumentException("'items' is only for array fields ('{$path}').");
+            throw new \InvalidArgumentException("'items' is only for array and map fields ('{$path}').");
         }
 
         if ($type === 'object') {
@@ -381,6 +383,33 @@ final class InputSchema
                     $itemOk = true;
                     $clean = $this->checkValue($item, $spec['items'], $itemPath, $fromQuery, $errors, $itemOk);
                     if ($itemOk) $out[] = $clean; else $ok = false;
+                }
+                return $out;
+
+            case 'map':
+                // Keys are data (1.4.3, BH-DEC-09): any text up to 64
+                // characters without control characters, values checked by
+                // items. min/max bound the number of entries.
+                if (!is_array($value) || ($value !== [] && array_is_list($value))) { $fail('Must be an object.'); return null; }
+                $n = count($value);
+                if ($spec['min'] !== null && $n < $spec['min']) $fail("Must have at least {$spec['min']} entries.");
+                if ($spec['max'] !== null && $n > $spec['max']) { $fail("Must have at most {$spec['max']} entries."); return null; }
+                $out = [];
+                $i = 0;
+                foreach ($value as $key => $item) {
+                    $key = (string) $key;
+                    $i++;
+                    if ($key === '' || mb_strlen($key, 'UTF-8') > 64 || !mb_check_encoding($key, 'UTF-8') || preg_match('/[\x00-\x1f\x7f]/', $key)) {
+                        $errors[$path . '.#' . $i][] = 'Keys must be 1 to 64 characters of text.'; $ok = false; continue;
+                    }
+                    $label = preg_match('/^[A-Za-z0-9_-]{1,64}$/', $key) ? $key : '#' . $i;
+                    if ($item === null) {
+                        if ($spec['items']['nullable']) { $out[$key] = null; continue; }
+                        $errors[$path . '.' . $label][] = 'Cannot be null.'; $ok = false; continue;
+                    }
+                    $itemOk = true;
+                    $clean = $this->checkValue($item, $spec['items'], $path . '.' . $label, $fromQuery, $errors, $itemOk);
+                    if ($itemOk) $out[$key] = $clean; else $ok = false;
                 }
                 return $out;
 

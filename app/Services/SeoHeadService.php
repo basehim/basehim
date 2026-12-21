@@ -540,6 +540,23 @@ final class SeoHeadService
         ];
     }
 
+    /** schema.org types whose node gets articleSection. */
+    private const ARTICLE_TYPES = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle', 'ScholarlyArticle', 'Report',
+                                   'AnalysisNewsArticle', 'OpinionNewsArticle', 'ReviewNewsArticle', 'SocialMediaPosting', 'LiveBlogPosting'];
+
+    /** Types that are not creative works: no headline, author or dates. */
+    private const THING_TYPES = ['Product', 'Event', 'Place', 'LocalBusiness', 'Service', 'Person', 'Organization',
+                                 'Restaurant', 'Store', 'Offer', 'Vehicle', 'IndividualProduct', 'ProductModel',
+                                 'TouristAttraction', 'Brand', 'MusicEvent', 'BusinessEvent', 'EducationEvent', 'SportsEvent'];
+
+    /** article | creative | thing, for a schema.org @type. */
+    public static function schemaKind(string $type): string
+    {
+        if (in_array($type, self::ARTICLE_TYPES, true)) return 'article';
+        if (in_array($type, self::THING_TYPES, true)) return 'thing';
+        return 'creative';
+    }
+
     private function jsonLd(array $ctx, array $v, array $s): array
     {
         $on = $s['jsonld'];
@@ -604,21 +621,34 @@ final class SeoHeadService
             $artType = (string) Application::getInstance()->make(\App\Core\HookRegistry::class)->applyFilters('seo.jsonld.type', $artType, $post, $ctx);
         } catch (\Throwable) {}
         if ($on['article'] && $type === 'post' && $post && $artType !== '' && $artType !== 'none') {
-            $art = ['@type' => $artType, '@id' => $pageUrl . '#article', 'headline' => mb_substr((string) ($post['title'] ?? ''), 0, 110),
-                    'mainEntityOfPage' => $on['webpage'] ? ['@id' => $pageId] : $pageUrl];
+            // What the item is decides which properties it gets (1.4.3,
+            // BH-DEC-05). Every node has a name. Article-family types get the
+            // article properties; other creative works the same without
+            // articleSection; anything else (a Product, Event, Place, Person…)
+            // only name, description, image and url, so validators don't flag
+            // headline, author or datePublished, and an app adds the rest
+            // (offers, startDate, address…) through the seo.jsonld filter.
+            $title = (string) ($post['title'] ?? '');
+            $kind = self::schemaKind($artType);
+            $art = ['@type' => $artType, '@id' => $pageUrl . '#article', 'name' => mb_substr($title, 0, 200)];
+            if ($kind !== 'thing') $art['headline'] = mb_substr($title, 0, 110);
+            $art['mainEntityOfPage'] = $on['webpage'] ? ['@id' => $pageId] : $pageUrl;
+            if ($kind === 'thing') $art['url'] = $pageUrl;
             if ($v['description'] !== '') $art['description'] = $v['description'];
             if ($v['image']) $art['image'] = array_filter(['@type' => 'ImageObject', 'url' => $v['image']['url'],
                 'width' => $v['image']['width'], 'height' => $v['image']['height']]);
-            if ($d = Time::iso($post['published_at'] ?? null)) $art['datePublished'] = $d;
-            if ($d = Time::iso($post['updated_at'] ?? null)) $art['dateModified'] = $d;
-            $author = $this->authorOf($post);
-            if ($author) $art['author'] = $author;
-            if ($on['organization']) $art['publisher'] = ['@id' => $orgId];
-            [$cat, $tags] = $this->postTerms($ctx);
-            if ($typeDef !== null && ($section = $this->primaryTerm($ctx, $typeDef)) !== null) $cat = $section;
-            if ($cat) $art['articleSection'] = $cat['name'];
-            if ($tags) $art['keywords'] = implode(', ', array_column($tags, 'name'));
-            $art['inLanguage'] = str_replace('_', '-', $v['locale']);
+            if ($kind !== 'thing') {
+                if ($d = Time::iso($post['published_at'] ?? null)) $art['datePublished'] = $d;
+                if ($d = Time::iso($post['updated_at'] ?? null)) $art['dateModified'] = $d;
+                $author = $this->authorOf($post);
+                if ($author) $art['author'] = $author;
+                if ($on['organization']) $art['publisher'] = ['@id' => $orgId];
+                [$cat, $tags] = $this->postTerms($ctx);
+                if ($typeDef !== null && ($section = $this->primaryTerm($ctx, $typeDef)) !== null) $cat = $section;
+                if ($cat && $kind === 'article') $art['articleSection'] = $cat['name'];
+                if ($tags) $art['keywords'] = implode(', ', array_column($tags, 'name'));
+                $art['inLanguage'] = str_replace('_', '-', $v['locale']);
+            }
             $nodes[] = $art;
         }
         if ($crumbs) {

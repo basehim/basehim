@@ -158,7 +158,7 @@ $ajax->register('media.update', [...]);
 | `methods` | `['POST']` | `'POST'` and/or `'GET'`. GET is for reads only. |
 | `csrf` | `true` | Only a public action may set `false` — see [Public actions](#public-actions). |
 | `input` | `[]` | The schema. With none, any field sent is refused. |
-| `allow_unknown` | `false` | Tolerate undeclared top-level fields (they are still dropped). |
+| `allow_unknown` | `false` | Tolerate undeclared top-level fields without an error. They are **dropped**, not passed to the handler; for keys that are data, use a `map` field. |
 | `rate_limit` | 120/min per user; public 30/min per IP | `['max' => 10, 'per' => 60, 'by' => 'user'\|'ip'\|'session', 'fail' => 'open'\|'closed']`, or `false` (signed-in actions only). |
 | `max_body` | `AJAX_MAX_BODY` (64 KB) | Bytes, 256 B – 1 MB. |
 | `idempotent` | `false` | Require an `Idempotency-Key` header and run once per key. POST only. |
@@ -294,7 +294,8 @@ nobody declared, at every level, which is what stops a client adding
 ```
 
 - **Types** (each field needs exactly one): `string`, `int`, `number`, `bool`,
-  `array` (a list; needs `items`), `object` (named `fields`). JSON types are
+  `array` (a list; needs `items`), `object` (named `fields`), `map` (1.4.3:
+  keys that are data; needs `items`). JSON types are
   strict: `"5"` is not an int, `5.0` is not an int, `"true"` is not a bool.
 - **Modifiers**: `required` (present, not `null`, not `""`), `nullable`,
   `min`/`max` (characters for strings, items for arrays, value for numbers),
@@ -304,10 +305,20 @@ nobody declared, at every level, which is what stops a client adding
   be passed straight to a partial update.
 - Nesting is limited to 8 levels; the JSON parser stops at 64.
 
-**Free-form objects.** A schema lists field names, so an object whose keys
-are data (widget settings, a map of option paths to values) cannot be
-declared field by field. Send it as a JSON string and decode it in the
-handler, checking what you read: `'settings' => 'string|max:60000'`, then
+**Free-form objects.** An object whose keys are data (a product's chosen
+options, an address, metadata) is a `map` (1.4.3): its keys are any text of
+1–64 characters, and `items` checks every value:
+
+```php
+'options' => ['type' => 'map', 'max' => 30, 'items' => 'string|max:100'],
+// {"colour": "Red", "size": "M"} reaches the handler as it was sent
+```
+
+`allow_unknown` on an object only stops undeclared keys being an error; it
+does not pass them on, so `['type' => 'object', 'allow_unknown' => true]`
+with no `fields` always gives the handler an empty object. For a deeply
+nested structure, send a JSON string and decode it in the handler, checking
+what you read: `'settings' => 'string|max:60000'`, then
 `json_decode($ctx->input('settings'), true)`. Core's `widgets.render` and
 `customizer.save` do this.
 

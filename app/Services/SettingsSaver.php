@@ -443,6 +443,12 @@ final class SettingsSaver
         $this->settings->set('permalinks', 'canonical_host', $host);
         $this->settings->set('permalinks', 'force_https', $https);
 
+        // Check the preferred address first (1.3.2; first since 1.4.3, BH-37): the
+        // server rules name the host only once it is verified to serve this
+        // site, and Basehim redirects other hosts to it in PHP only then.
+        $check = null;
+        try { $check = \App\Services\CanonicalHost::verify(); } catch (\Throwable) {}
+
         /** @var HtaccessService $ht */
         $ht = $this->app->make(HtaccessService::class);
         $mode = (string) $this->settings->get('redirects', 'server_rules', 'auto');
@@ -463,15 +469,10 @@ final class SettingsSaver
                 : 'Server rules are off (set by a redirect app): Basehim redirects in PHP only.';
         }
 
-        // Check the preferred address again (1.3.2): Basehim redirects other
-        // hosts to it only once it is verified to serve this site.
-        try {
-            $c = \App\Services\CanonicalHost::verify();
-            if ($host !== 'none' && ($c['state'] ?? '') === 'failed') {
-                $msg .= ' The preferred address could not be verified, so Basehim is not redirecting other hosts to it yet: ' . ($c['detail'] ?? '');
-                if ($type === 'success') $type = 'warning';
-            }
-        } catch (\Throwable) {}
+        if ($host !== 'none' && ($check['state'] ?? '') === 'failed') {
+            $msg .= ' The preferred address could not be verified, so Basehim is not redirecting other hosts to it yet: ' . ($check['detail'] ?? '');
+            if ($type === 'success') $type = 'warning';
+        }
         return ['type' => $type, 'message' => trim($msg)];
     }
 

@@ -407,6 +407,9 @@ test('1.4.0: the .htaccess block names the canonical host literally: every varia
     $orig = \App\Core\Env::get('APP_URL');
     try {
         \App\Core\Env::set('APP_URL', 'https://example.com.pk');
+        // Since 1.4.3 (BH-37) the host is written in only once the address check passed for it.
+        r140_app()->make(\App\Services\SettingService::class)->set('permalinks', 'canonical_check',
+            ['state' => 'ok', 'host' => 'www.example.com.pk', 'detail' => '', 'at' => gmdate('Y-m-d H:i:s')]);
         $ht = r140_app()->make(\App\Services\HtaccessService::class);
         $b = $ht->buildBlock('www', true);
         assert_contains('RewriteCond %{HTTP_HOST} !^www\.example\.com\.pk$ [NC]', $b);
@@ -422,7 +425,10 @@ test('1.4.0: the .htaccess block names the canonical host literally: every varia
         assert_same('', $ht->buildBlock('none', false));
         // nginx equivalent.
         assert_contains('return 301 https://www.example.com.pk$request_uri;', $ht->nginxRules('www', true));
-    } finally { \App\Core\Env::set('APP_URL', $orig); r140_setting('other_hosts', null); }
+    } finally {
+        \App\Core\Env::set('APP_URL', $orig); r140_setting('other_hosts', null);
+        r140_app()->make(\App\Services\SettingService::class)->delete('permalinks', 'canonical_check');
+    }
 });
 
 test('1.4.0: redirect rules below the front controller are found, and moved above it with a backup', function () {

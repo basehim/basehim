@@ -55,6 +55,7 @@ and a long list invites clicking through without reading.
 | `users.read` | medium | View accounts, roles, emails (never hashes) |
 | `users.write` | high | Create and edit accounts, including roles |
 | `users.delete` | high | Permanently remove accounts |
+| `users.sign_in` | high | Sign a visitor in as an existing account with `users()->signIn()` (1.4.3); never an account that can manage the site. Must be declared and approved even by an app with no other permissions |
 | `comments.read` | low | View all comments including spam |
 | `comments.write` | medium | Create comments, bypassing the spam guard |
 | `comments.moderate` | medium | Approve, spam, trash, delete |

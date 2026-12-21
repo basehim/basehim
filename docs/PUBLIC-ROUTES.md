@@ -100,6 +100,45 @@ is ignored and the default is used. The page is also saved as the session's
 remember-me cookie was not read on site routes, and every visitor went to
 `/admin/login` and came back to the dashboard.
 
+**Everything that links to sign-in follows it (1.4.3).** The welcome email's
+Sign in button, the page after a password reset or a sign-up, and the page
+after "Forgot password" all use the same filter, called with an empty
+`$returnTo`; emails get the full address, built from the configured site
+address. The link in the reset email has its own filter, `site.reset_url`
+(`$path`, `$token`): return a path on this site that still contains the
+token, and your page sets the password with `AuthFlowService`:
+
+```php
+$this->addFilter('site.reset_url', fn(string $url, string $token) =>
+    '/account/new-password?token=' . $token, 10, 2);
+```
+
+**Signing people in from your page (1.4.3).** Don't copy core's sign-in
+rules. `App\Services\AuthFlowService` has them: the honeypot, the lockout,
+the security question, the emailed unlock code, blocked accounts, two-step
+codes and remember-me. Each method returns an outcome with `status` and
+`message` (text for the visitor); your page shows it:
+
+```php
+$flow = $app->make(\App\Services\AuthFlowService::class);
+$form = $flow->form($login, $request);   // ['captcha' => ['question' => …]|null, 'locked' => seconds, …]
+$r = $flow->signIn($request, $request->only(['login', 'password', 'captcha', 'website', 'remember']));
+switch ($r['status']) {
+    case 'ok':          return Response::redirect($flow->intendedUrl('/account'));
+    case 'two_factor':  return Response::redirect('/account/code');    // then verifyTwoFactor($request, $code, $trust)
+    case 'unlock_code': return Response::redirect('/account/unlock');  // then verifyUnlock($request, $code)
+    default:            /* error, captcha, locked, blocked: show $r['message'] */
+}
+```
+
+Also `requestReset($request, $email)` (always the same neutral answer),
+`resetTokenValid($token)`, `resetPassword($token, $password, $confirm)`,
+`register($request, $fields, $signIn = false)`, `signOut()`, and
+`loginUrl($returnTo, $absolute)` / `resetUrl($token)`. Core's own sign-in
+screens use the same service, so both stay in step. To sign someone in after
+your own check (a magic link, a social login), use `users()->signIn()`
+([APP-API.md](APP-API.md)).
+
 An unknown option is refused, so a typo such as `midleware` does not silently
 turn a check off. Options given to `group()` apply to every route in the
 group; `middleware` lists are joined.
@@ -111,7 +150,12 @@ site's session cookie must also carry the session's CSRF token: an
 `X-CSRF-Token` header, or a `_csrf` form field. Otherwise it gets **403**.
 
 - **Where the token comes from:** your page gets it from
-  `$this->session()->csrfToken()`.
+  `$this->session()->csrfToken()`. That starts a session, so on pages
+  anonymous visitors read, print the token only in a form that needs it, or
+  have the form fetch it when sent (`GET /ajax?action=core.csrf` returns
+  `{"data": {"token": …}}`), as core's comment form does since 1.4.3.
+  `App\Core\Session::exists()` says whether there is a session without
+  starting one.
 - **On admin pages:** scripts already have it as `window.BASEHIM_AJAX.csrf`.
 
 A request with **no** session cookie has no signed-in session for a
