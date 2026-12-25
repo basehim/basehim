@@ -45,6 +45,7 @@ $this->api()->adminBar()         // the frontend admin bar: menus, items, panels
 $this->api()->appearance()       // the viewer's light/dark mode and accent (1.3.0, ADMIN-UI.md)
 $this->api()->redirects()        // redirect rules, old addresses, canonical URLs (1.4.0, REDIRECTS.md)
 $this->api()->tables()           // your own admin Data Tables: register, render (1.4.0, DATA-TABLE.md)
+$this->api()->contentSources()   // content in your own tables, counted by the dashboard; read every kind of content (1.4.4, CONTENT-TYPES.md)
 ```
 
 ## Examples

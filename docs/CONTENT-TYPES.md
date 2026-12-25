@@ -168,6 +168,59 @@ $values = $events->fields($id);                                            // pr
 `saveFields()` writes only the fields given; the rest keep their values.
 Both need the `posts.read` / `posts.write` permissions.
 
+## Content in an app's own tables
+
+*1.4.4.* Some apps keep their main content in their own tables, because it
+carries more than a post row holds (releases, files, prices, stock). Describe
+it once from `boot()` and core counts it next to posts: a tile on **At a
+glance**, items on **Recent posts**, a series on **Publishing activity**.
+
+```php
+$this->api()->contentSources()->register('apps', [
+    'label'     => 'Linux apps',
+    'singular'  => 'Linux app',
+    'icon'      => 'squares-2x2',                 // a Heroicons name
+    'admin_url' => '/admin/ubuntuhub/software',   // where the tile links
+    'prefix'    => '/apps/',                      // public addresses resolve() can answer for
+    // 'capability' => 'access_app:ubuntuhub',    // who sees the numbers (the default)
+
+    // Required: items by status, plus 'recent' = created since $since (UTC; null: skip).
+    'counts'    => fn(?string $since) => ['published' => 148, 'draft' => 12, 'recent' => 9],
+
+    // When items went live between $from and $to (UTC, $to excluded). Any of:
+    // ['2026-12-24 04:54:44', …], [['at' => '…', 'n' => 3], …] or ['2026-12-24' => 3, …].
+    'published' => fn(string $from, string $to) => $this->listedTimes($from, $to),
+
+    // The newest items: id, title, status, time (UTC), edit_url (/admin/…), url, author.
+    'recent'    => fn(int $limit, string $status) => $this->newest($limit, $status),
+
+    // Which item a public address shows: id, title, status, published_at. Null when none.
+    'resolve'   => fn(string $path) => $this->listingFor($path),
+]);
+```
+
+- Registration is per request, like post types: a deactivated app's content
+  stops being counted, and its data is untouched.
+- Callables run only when a card needs them. They are asked once per card,
+  and At a glance caches its numbers for a minute, so keep them to one or two
+  indexed queries each.
+- A callable that throws counts as no data. The error goes to your app's
+  log (Admin → Apps → Logs).
+- Answers are cleaned up before use: counts become numbers, times must be
+  valid, titles lose markup, and links must be admin paths (`edit_url`) or
+  site paths and http(s) URLs (`url`).
+
+**Reading every kind of content** (for reports, such as an analytics app):
+
+```php
+$cs = $this->api()->contentSources();      // reading needs posts.read
+$cs->kinds();                              // post, type:{slug}, source:{app}.{name}, each with label, singular, icon, href
+$cs->counts('source:ubuntuhub.apps');      // ['published' => 148, 'draft' => 12, 'total' => 160, 'recent' => 9]
+$cs->published('type:event', $from, $to);  // [['2026-12-24 04:54:44', 1], …]
+$cs->recent('post', 10);
+$cs->resolve('/apps/obslite/');            // ['source' => 'ubuntuhub.apps', 'id' => 158, 'title' => 'Obs Lite', …] or null
+```
+
 ## REST and MCP
 
 - `GET /api/v1/content/{type}` and `/api/v1/content/{type}/{slug}`: published

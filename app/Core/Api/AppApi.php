@@ -118,6 +118,15 @@ class AppApi
         return $this->resources['search'] ??= new SearchApi($this->app, $this->slug);
     }
 
+    /**
+     * Content kept in this app's own tables, reported to core (1.4.4): the
+     * dashboard counts it next to posts. Also reads every kind of content.
+     */
+    public function contentSources(): ContentSourcesApi
+    {
+        return $this->resources['contentSources'] ??= new ContentSourcesApi($this->app, $this->slug);
+    }
+
     /** The frontend admin bar (1.2.96): menus, items, panels, badges, notices and search. */
     public function adminBar(): AdminBarApi
     {

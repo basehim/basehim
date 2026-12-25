@@ -187,6 +187,13 @@ abstract class Resource
             // anonymous visitor, so it is not privileged information.
             'publicSettings' => null,
         ],
+        // 1.4.4: describing an app's own content needs nothing; reading the
+        // site's content needs what reading posts needs.
+        'ContentSourcesApi' => [
+            'register' => null,
+            'kinds' => 'posts.read', 'counts' => 'posts.read', 'published' => 'posts.read',
+            'recent' => 'posts.read', 'resolve' => 'posts.read',
+        ],
         // 1.4.0. canonical() and test() only work out addresses.
         'RedirectsApi' => [
             'find' => 'redirects.read', 'all' => 'redirects.read', 'paginate' => 'redirects.read',

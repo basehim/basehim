@@ -50,13 +50,18 @@ final class CoreDashboardWidgets
 
         $reg->register('core.dashboard.recent-posts', [
             'title'       => 'Recent posts',
-            'description' => 'The newest posts you can edit',
+            'description' => 'The newest posts and other content you can edit',
             'icon'        => 'newspaper',
             'source'      => 'core',
             'surfaces'    => ['dashboard'],
             'capability'  => 'edit_posts',
             'fields'      => [
                 ['key' => 'count', 'label' => 'Number of posts', 'type' => 'number', 'min' => 3, 'max' => 15, 'default' => 5],
+                // 1.4.4 (BH-DEC-15): app content types and content kept in an
+                // app's own tables are listed too, unless this says otherwise.
+                ['key' => 'content', 'label' => 'Include', 'type' => 'select', 'default' => 'all', 'options' => [
+                    'all' => 'Posts and other content', 'post' => 'Posts only',
+                ]],
                 ['key' => 'status', 'label' => 'Show', 'type' => 'select', 'default' => 'any', 'options' => [
                     'any' => 'All statuses', 'published' => 'Published', 'draft' => 'Drafts',
                     'pending' => 'Pending review', 'scheduled' => 'Scheduled',
@@ -107,7 +112,7 @@ final class CoreDashboardWidgets
 
         $reg->register('core.dashboard.publishing-activity', [
             'title'       => 'Publishing activity',
-            'description' => 'Total posts published over time',
+            'description' => 'Posts and other content published over time',
             'icon'        => 'calendar',
             'source'      => 'core',
             'surfaces'    => ['dashboard'],
@@ -117,6 +122,9 @@ final class CoreDashboardWidgets
                 ['key' => 'months', 'label' => 'Period', 'type' => 'select', 'default' => '6', 'inline' => true, 'options' => [
                     '6' => 'Last 6 months', 'year' => 'This year', '12' => 'Last 12 months',
                 ]],
+                ['key' => 'content', 'label' => 'Include', 'type' => 'select', 'default' => 'all', 'options' => [
+                    'all' => 'Posts and other content', 'post' => 'Posts only',
+                ]],
             ],
             'dashboard'   => [
                 'view'     => 'chart',
@@ -125,7 +133,7 @@ final class CoreDashboardWidgets
                 'size'     => 'third',
                 'cache'    => ['ttl' => 300, 'scope' => 'user'],
                 'data'     => [self::class, 'publishingActivity'],
-                'empty'    => ['title' => 'Nothing published in this period', 'text' => 'Published posts are counted by month.'],
+                'empty'    => ['title' => 'Nothing published in this period', 'text' => 'Published posts and other content are counted by month.'],
             ],
         ]);
 
@@ -237,6 +245,26 @@ final class CoreDashboardWidgets
                 ];
             }
         } catch (\Throwable) {}
+        // Content an app keeps in its own tables (1.4.4, BH-DEC-15): UbuntuHub's
+        // app listings, Codehimblog's software. Counted from the app's own answer.
+        try {
+            $stats = self::stats();
+            foreach ($stats->kinds(fn(string $c): bool => $ctx->can($c)) as $k) {
+                if ($k['origin'] !== 'source') continue;
+                $c = $stats->counts($k['key'], null, $since);
+                $times = $stats->published($k['key'], gmdate('Y-m-d H:i:s', time() - self::TREND_WEEKS * 7 * 86400), gmdate('Y-m-d H:i:s', time() + 1));
+                $items[] = [
+                    'label' => $k['label'],
+                    'value' => $c['total'],
+                    'hint'  => sprintf('%s published · %s', number_format((int) ($c['published'] ?? 0)), self::plural((int) ($c['draft'] ?? 0), 'draft')),
+                    'href'  => $k['href'] !== '' ? $ctx->url($k['href']) : null,
+                    'tone'  => 'blue',
+                    'icon'  => $k['icon'],
+                    'trend' => self::growth($c['total'], $c['recent']),
+                    'chart' => self::trendFromTimes($times, strtolower($k['singular'])),
+                ];
+            }
+        } catch (\Throwable) {}
         if ($ctx->can('upload_media')) {
             $row = $db->selectOne('SELECT COUNT(*) AS c, COALESCE(SUM(file_size), 0) AS s, SUM(created_at >= :since) AS r FROM {media}', ['since' => $since]) ?? [];
             $items[] = ['label' => 'Media', 'value' => (int) ($row['c'] ?? 0),
@@ -345,6 +373,31 @@ final class CoreDashboardWidgets
         ];
     }
 
+    /**
+     * The same weekly line for an app source (1.4.4), from the [time, count]
+     * pairs ContentStats::published() returns.
+     */
+    private static function trendFromTimes(array $times, string $singular): array
+    {
+        $now = time();
+        $counts = array_fill(0, self::TREND_WEEKS, 0);
+        foreach ($times as [$at, $n]) {
+            $t = strtotime((string) $at . ' UTC');
+            if ($t === false || $t > $now) continue;
+            $i = self::TREND_WEEKS - 1 - intdiv($now - $t, 7 * 86400);
+            if ($i >= 0) $counts[$i] += (int) $n;
+        }
+        $noun = [$singular . ' published', $singular . 's published'];
+        $points = [];
+        foreach ($counts as $i => $n) {
+            $start = $now - (self::TREND_WEEKS - $i) * 7 * 86400;
+            $points[] = ['value' => $n, 'label' => 'Week of ' . \App\Core\Time::date(gmdate('Y-m-d H:i:s', $start), 'j M') . ': '
+                . number_format($n) . ' ' . $noun[$n === 1 ? 0 : 1]];
+        }
+        return ['type' => 'line', 'label' => ucfirst($noun[1]) . ' per week, last ' . self::TREND_WEEKS . ' weeks', 'points' => $points,
+                'empty' => array_sum($counts) === 0 ? 'No ' . $noun[1] . ' in the last 12 weeks' : ''];
+    }
+
     /** Pages by status: published, drafts, and the rest (waiting, scheduled, private). */
     private static function statusSplit(array $c): ?array
     {
@@ -413,6 +466,15 @@ final class CoreDashboardWidgets
     {
         $limit = max(3, min(15, (int) $ctx->setting('count', 5)));
         $status = (string) $ctx->setting('status', 'any');
+        // Posts and the other kinds this user can see (1.4.4, BH-DEC-15). A
+        // site with posts only gets exactly the list it had before.
+        if ((string) $ctx->setting('content', 'all') !== 'post') {
+            try {
+                $stats = self::stats();
+                $kinds = $stats->kinds(fn(string $c): bool => $ctx->can($c));
+                if (count($kinds) > 1 || ($kinds && $kinds[0]['key'] !== 'post')) return self::recentContent($ctx, $stats, $kinds, $limit, $status);
+            } catch (\Throwable) {}
+        }
         $where = ["p.type = 'post'", 'p.deleted_at IS NULL'];
         $params = [];
         if (!$ctx->can('edit_others_posts')) {
@@ -437,6 +499,27 @@ final class CoreDashboardWidgets
             'time'  => (string) ($p['published_at'] ?: $p['created_at']),
             'badge' => ['text' => ucfirst((string) $p['status']), 'tone' => $tones[$p['status']] ?? 'slate'],
         ], $rows)];
+    }
+
+    /** Recent items across content kinds, newest first, each labelled with its kind. */
+    private static function recentContent(WidgetContext $ctx, \App\Services\Content\ContentStats $stats, array $kinds, int $limit, string $status): array
+    {
+        $tones = ['published' => 'green', 'draft' => 'slate', 'pending' => 'amber', 'scheduled' => 'blue', 'private' => 'violet'];
+        $all = [];
+        foreach ($kinds as $k) {
+            foreach ($stats->recent($k['key'], $limit, $status, $k['all'] ? null : $ctx->userId()) as $r) {
+                $r['kind'] = $k;
+                $all[] = $r;
+            }
+        }
+        usort($all, fn($a, $b) => strcmp((string) $b['sort'], (string) $a['sort']));
+        return ['items' => array_map(fn($r) => [
+            'title' => $r['title'],
+            'href'  => $r['edit_url'] !== '' ? $ctx->url($r['edit_url']) : ($r['url'] !== '' ? $r['url'] : ($r['kind']['href'] !== '' ? $ctx->url($r['kind']['href']) : null)),
+            'meta'  => $r['kind']['singular'] . ($r['author'] !== '' ? ' · by ' . $r['author'] : ($r['kind']['origin'] !== 'source' ? ' · by Unknown' : '')),
+            'time'  => $r['time'],
+            'badge' => ['text' => ucfirst($r['status']), 'tone' => $tones[$r['status']] ?? 'slate'],
+        ], array_slice($all, 0, $limit))];
     }
 
     public static function recentComments(WidgetContext $ctx): array
@@ -470,6 +553,15 @@ final class CoreDashboardWidgets
         $start = new \DateTimeImmutable('first day of this month 00:00', new \DateTimeZone('UTC'));
         $months = $period === 'year' ? (int) $start->format('n') : ($period === '12' ? 12 : 6);
         $start = $start->modify('-' . ($months - 1) . ' months');
+        // Posts and the other kinds this user can see, one bar each (1.4.4,
+        // BH-DEC-15). A site with posts only gets exactly the chart it had.
+        if ((string) $ctx->setting('content', 'all') !== 'post') {
+            try {
+                $stats = self::stats();
+                $kinds = $stats->kinds(fn(string $c): bool => $ctx->can($c));
+                if (count($kinds) > 1 || ($kinds && $kinds[0]['key'] !== 'post')) return self::activityByKind($stats, $kinds, $start, $months, $ctx->userId());
+            } catch (\Throwable) {}
+        }
         $params = ['from' => $start->format('Y-m-d H:i:s')];
         $own = '';
         if (!$ctx->can('edit_others_posts')) {
@@ -502,6 +594,54 @@ final class CoreDashboardWidgets
             'series'  => [['name' => 'Posts published', 'values' => array_values($buckets)]],
             'summary' => ($total === 1 ? '1 post published' : "{$total} posts published")
                 . ' since ' . $start->format('F Y'),
+            'summary_icon' => 'document-text',
+        ];
+    }
+
+    /**
+     * Items published per month, a series per kind. The chart draws three
+     * series at most: posts first, then the busiest kinds, and the rest
+     * together as "Other content".
+     */
+    private static function activityByKind(\App\Services\Content\ContentStats $stats, array $kinds, \DateTimeImmutable $start, int $months, int $uid): array
+    {
+        $keys = [];
+        $labels = [];
+        for ($i = 0; $i < $months; $i++) {
+            $m = $start->modify("+{$i} months");
+            $keys[] = $m->format('Y-m');
+            $labels[] = $m->format('M');
+        }
+        $from = $start->format('Y-m-d H:i:s');
+        $to = $start->modify("+{$months} months")->format('Y-m-d H:i:s');
+        $series = [];
+        foreach ($kinds as $k) {
+            $b = array_fill_keys($keys, 0);
+            foreach ($stats->published($k['key'], $from, $to, $k['all'] ? null : $uid) as [$at, $n]) {
+                $mk = substr((string) $at, 0, 7);
+                if (isset($b[$mk])) $b[$mk] += (int) $n;
+            }
+            $series[] = ['name' => $k['label'] . ' published', 'values' => array_values($b), 'sum' => array_sum($b), 'post' => $k['key'] === 'post', 'kind' => $k];
+        }
+        // Kinds with nothing in the period add only an empty legend entry.
+        $nonEmpty = array_values(array_filter($series, fn($s) => $s['sum'] > 0 || $s['post']));
+        $series = $nonEmpty ?: array_slice($series, 0, 1);
+        usort($series, fn($a, $b) => [$b['post'], $b['sum']] <=> [$a['post'], $a['sum']]);
+        if (count($series) > 3) {
+            $rest = array_slice($series, 2);
+            $vals = array_fill(0, $months, 0);
+            foreach ($rest as $r) foreach ($r['values'] as $i => $v) $vals[$i] += $v;
+            $series = array_slice($series, 0, 2);
+            $series[] = ['name' => 'Other content published', 'values' => $vals, 'sum' => array_sum($vals)];
+        }
+        $total = (int) array_sum(array_column($series, 'sum'));
+        $one = count($series) === 1 && isset($series[0]['kind']) ? $series[0]['kind'] : null;
+        $what = $one ? [strtolower($one['singular']), strtolower($one['label'])] : ['item', 'items'];
+        return [
+            'type'    => 'bar',
+            'labels'  => $labels,
+            'series'  => array_map(fn($s) => ['name' => $s['name'], 'values' => $s['values']], $series),
+            'summary' => ($total === 1 ? '1 ' . $what[0] . ' published' : number_format($total) . ' ' . $what[1] . ' published') . ' since ' . $start->format('F Y'),
             'summary_icon' => 'document-text',
         ];
     }
@@ -614,6 +754,11 @@ final class CoreDashboardWidgets
         $v = (float) $b;
         while ($v >= 1024 && $i < count($u) - 1) { $v /= 1024; $i++; }
         return round($v, 1) . ' ' . $u[$i];
+    }
+
+    private static function stats(): \App\Services\Content\ContentStats
+    {
+        return Application::getInstance()->make(\App\Services\Content\ContentStats::class);
     }
 
     private static function path(string $p): string

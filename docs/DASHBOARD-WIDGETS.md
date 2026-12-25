@@ -71,6 +71,14 @@ The engine contains no knowledge of posts, comments or any app. Core's own six
 cards live in `App\Services\Dashboard\CoreDashboardWidgets` and are registered
 through the same public API as yours.
 
+**Your content on core's cards (1.4.4).** At a glance, Recent posts and
+Publishing activity count posts, types from `registerPostType()` and content
+an app keeps in its own tables. To get yours counted, register a content
+source instead of building a card: `$this->api()->contentSources()->register()`.
+See CONTENT-TYPES.md, "Content in an app's own tables". Recent posts and
+Publishing activity have an *Include* setting (*Posts and other content* or
+*Posts only*).
+
 The page loads with the layout already in it and asks for every card's data in
 one batched request. A provider that is slow, throws or returns junk affects its
 own card only.
