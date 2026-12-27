@@ -210,8 +210,24 @@ $ajax->register('media.list', [
         'month'    => ['type' => 'string', 'max' => 7, 'regex' => '/^(all|\d{4}-\d{2})$/'],
         'months'   => 'bool',
         'sort'     => 'string|in:newest,oldest,name,name_desc,largest,smallest',
+        // 1.4.5: uploaded from this post or page, and/or these files.
+        'post_id'  => 'int|min:1',
+        'ids'      => ['type' => 'string', 'max' => 2000, 'regex' => '/^[0-9,]*$/'],
     ],
     'description' => 'One page of the media library; meta.has_more says whether there is another.',
+]);
+
+// 1.4.5 — a new post's uploads, filed under it at its first save.
+$ajax->register('media.attach', [
+    'handler'     => [MediaActions::class, 'attach'],
+    'capability'  => 'upload_media',
+    'area'        => '/admin/media',
+    'rate_limit'  => ['max' => 60, 'per' => 60],
+    'input'       => [
+        'post_id' => 'int|required|min:1',
+        'ids'     => ['type' => 'string', 'required' => true, 'max' => 2000, 'regex' => '/^[0-9,]+$/'],
+    ],
+    'description' => "File your recent uploads that aren't under a post yet under a post you can edit.",
 ]);
 
 // 1.2.87 — uploads through the gateway. The old POST /admin/media/upload
@@ -233,6 +249,8 @@ $ajax->register('media.upload', [
         // the media.upload.* filters. Contexts with a colon (core:import,
         // core:api, app:slug) are set by the server and cannot be sent.
         'context'   => ['type' => 'string', 'max' => 40, 'regex' => '/^[a-z][a-z0-9_-]{0,39}$/'],
+        // 1.4.5: the post or page it is uploaded from; ignored unless you may edit it.
+        'post_id'   => 'int|min:1',
     ],
     'description' => 'Upload one file to the media library (multipart/form-data, field "file").',
 ]);

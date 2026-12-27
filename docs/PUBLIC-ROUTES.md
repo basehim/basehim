@@ -228,7 +228,7 @@ return Response::json(['errors' => $errors], 422);                              
 return Response::redirect($this->router()->url('shop.index'), 303);                    // redirect
 return Response::make($csv, 200, ['Content-Type' => 'text/csv; charset=utf-8']);       // anything else
 return Response::file($zipPath, 'shop-export.zip', 'application/zip');                   // a file, streamed (1.2.101)
-return SitePage::notFound();                                                           // the theme's 404
+return SitePage::notFound();                                                           // the theme's 404 (noindex, no canonical; 1.4.5)
 return SitePage::error(409, 'Conflict', 'That item was changed meanwhile.');           // a short error page
 ```
 

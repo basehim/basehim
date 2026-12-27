@@ -4684,6 +4684,8 @@ function draftPayload() {
     if ((el.type === 'checkbox' || el.type === 'radio') && !el.checked) return;
     // Custom fields (1.2.94): fields[key] and fields[key][] travel as one JSON object.
     if (k === '_fields') { fields = fields || {}; return; }
+    // Uploads to file under a new post (1.4.5): media.js sends them itself after an AJAX save.
+    if (k === 'media_attach') return;
     var fm = /^fields\[([a-z][a-z0-9_]*)\](\[\])?$/.exec(k);
     if (fm) {
       fields = fields || {};

@@ -129,6 +129,19 @@ class MediaRepository
             $where[] = 'author_id = :author';
             $params['author'] = (int) $filters['author_id'];
         }
+        // Uploaded from one post or page (1.4.5), and/or one of these files
+        // (a new post's uploads before its first save).
+        $own = [];
+        if (!empty($filters['post_id'])) {
+            $own[] = 'post_id = :post_id';
+            $params['post_id'] = (int) $filters['post_id'];
+        }
+        if (!empty($filters['ids']) && is_array($filters['ids'])) {
+            $in = [];
+            foreach (array_slice(array_values($filters['ids']), 0, 200) as $i => $id) { $in[] = ':mid' . $i; $params['mid' . $i] = (int) $id; }
+            if ($in) $own[] = 'id IN (' . implode(',', $in) . ')';
+        }
+        if ($own) $where[] = '(' . implode(' OR ', $own) . ')';
         if (isset($filters['search']) && $filters['search'] !== '') {
             // BH Search (1.2.92): every word, in any order, in the title, file
             // names, alt text, caption or description; through the search

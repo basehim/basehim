@@ -669,8 +669,9 @@ POST action also needs the CSRF token; every one is rate-limited.
 | `posts.templates` | GET | `edit_posts` | Block templates for the inserter |
 | `posts.tag_add`, `posts.tag_remove` | POST | whoever may edit the post | Add or remove a tag at once; a new name is kept pending until the post is published |
 | `terms.tag_suggest`, `terms.tag_overview` | GET | `edit_posts` | Tag typeahead; most used and recently used tags |
-| `media.list` | GET | `upload_media` | One page of the media library |
-| `media.upload` | POST (multipart) | `upload_media` (and the `/admin/media` area rule) | One file into the library (1.2.87): field `file`; `title`, `alt_text`, `caption`, `name_hint`, `context`. Answers `{item}`. Same checks and filters as every library upload |
+| `media.list` | GET | `upload_media` | One page of the media library (1.4.5: `post_id` and `ids` filter to one post's uploads) |
+| `media.upload` | POST (multipart) | `upload_media` (and the `/admin/media` area rule) | One file into the library (1.2.87): field `file`; `title`, `alt_text`, `caption`, `name_hint`, `context`, `post_id` (1.4.5: filed under that post when you may edit it). Answers `{item}`. Same checks and filters as every library upload |
+| `media.attach` | POST | `upload_media` | File your own recent uploads that aren't under a post yet under a post you can edit (1.4.5): `post_id`, `ids`. Answers `{attached}` |
 | `media.update` | POST | own file, or `delete_media` / `edit_others_posts` | Title, alt text, caption, description |
 | `media.delete` | POST | own files; others' need `delete_media` | Delete files (denied ones are counted, not deleted) |
 | `media.regenerate_batch` | POST | `manage_settings` | One batch of thumbnail regeneration |

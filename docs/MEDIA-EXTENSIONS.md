@@ -219,6 +219,41 @@ A size a `media.sizes` filter adds is never written over an existing file:
 names are reserved for every size of the file's type, and a generated size
 whose name another item's file already has is skipped.
 
+## Uploads from a post (1.4.5)
+
+`{media}.post_id` records the post or page a file was uploaded from. The
+post editor sets it for every upload made on its screen: image and gallery
+blocks, files dropped or pasted on the canvas, the featured image and the
+picker's Upload button. The media picker then offers **This post's uploads**,
+so a file taken out of the post can be put back without searching the
+library.
+
+- **On the server.** `media.upload` and `POST /admin/media/upload` take
+  `post_id`. It is kept only when that post exists, isn't in the trash and
+  the uploader may edit it (`MediaService::postForUpload()`). Otherwise the
+  file is stored without it, and the upload never fails over this.
+  - `media.list` takes `post_id`, and `ids` (a comma list) for files not
+    filed yet. The type counts follow the same filter.
+  - An app passes `post_id` in `api()->media()->fromUpload()`'s `$meta`; it
+    is kept when the post exists.
+- **A new post** has no id until its first save. `media.js` remembers the
+  uploads made before then and files them when the post gets an id:
+  - after an AJAX draft save, with `media.attach` (`post_id`, `ids`);
+  - after a full form save, through the form's `media_attach` field.
+
+  Only the uploader's own files from the last day that aren't under a post
+  yet are filed (`MediaService::attachToPost()`).
+- **Another screen that edits something** can do the same:
+
+```js
+BasehimMedia.post = { id: function () { return currentId; }, label: 'event' };
+```
+
+The picker then shows "This event's uploads" whenever the screen has uploads.
+A file stays under its post when it is taken out of the post, and when the
+post is deleted: the filter answers "what was uploaded here", not "what is
+used here".
+
 ## In the browser
 
 ### BasehimMedia.uploadFile(file, options)
@@ -233,6 +268,7 @@ resolves with `{ success: true, data: item }`.
 |---|---|
 | `title`, `alt_text`, `caption`, `name_hint` | As before. |
 | `context` | Where the upload starts (`'editor'`), for the server's filters. |
+| `post_id` | The post or page the upload belongs to (1.4.5). Defaults to `BasehimMedia.post`'s id. Ignored unless the uploader may edit that post. |
 | `onProgress(percent)` | |
 | `onStatus(text)` | A note from an upload filter, shown under the progress row. |
 | `signal` | An `AbortSignal` that cancels the upload. |

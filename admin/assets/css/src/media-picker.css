@@ -1068,6 +1068,8 @@
 }
 .nm-select:focus { outline: none; border-color: theme("borderColor.accent.500"); box-shadow: 0 0 0 3px theme("colors.accent.500 / 18%"); }
 .nm-select[hidden] { display: none; }
+/* "This post's uploads" (1.4.5) is longer than a type or a month. */
+.nm-select.nm-scope { max-width: 14rem; }
 .nm-card:focus-visible { outline: none; border-color: theme("borderColor.accent.600"); box-shadow: 0 0 0 3px theme("colors.accent.600 / 35%"); }
 /* The Load More row sits at the end of the grid and spans it. */
 .nm-more {

@@ -60,11 +60,17 @@ final class SitePageController extends Controller
         return $this->notFound($message);
     }
 
-    /** An app page is never a post or page of the site, whatever template lays it out. */
+    /**
+     * An app page is never a post or page of the site, whatever template lays
+     * it out. Its "not found" page is a 404 like core's (1.4.5, BH-DEC-16):
+     * it was typed "other", so it went out with `index, follow`, a canonical
+     * link to itself, og:url and a WebPage node, and search engines were told
+     * to keep a page that doesn't exist.
+     */
     protected function seoContext(string $template, array $data): array
     {
         $ctx = [
-            'type' => 'other', 'template' => $template, 'post' => null, 'terms' => null, 'term' => null,
+            'type' => $template === '404' ? '404' : 'other', 'template' => $template, 'post' => null, 'terms' => null, 'term' => null,
             'author' => null, 'query' => null, 'seo' => is_array($data['seo'] ?? null) ? $data['seo'] : [],
             'page' => 1, 'is_preview' => false,
         ];

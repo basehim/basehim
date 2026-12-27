@@ -109,6 +109,7 @@
         var useGateway = opts.legacy !== true && window.Basehim && window.Basehim.ajax && typeof window.Basehim.ajax.upload === 'function';
         var p = useGateway ? sendViaGateway(file, name, opts, context) : sendViaRoute(file, name, opts, context);
         return p.then(function (resp) {
+            rememberUpload(resp && resp.data);
             emit('bh:media-uploaded', { response: resp, item: resp.data, file: file, original: original || file, context: context || 'library' });
             return resp;
         }, function (err) {
@@ -129,8 +130,48 @@
             : (window.BasehimMedia && typeof window.BasehimMedia.nameHint === 'function' ? window.BasehimMedia.nameHint() : '');
         if (hint) d.name_hint = String(hint).slice(0, 200);
         if (context) d.context = context;
+        // The post or page being edited (1.4.5): the server files the upload
+        // under it, and the picker can show "Uploaded to this post" later.
+        var pid = opts.post_id != null ? opts.post_id : currentPostId();
+        if (pid) d.post_id = String(pid);
         return d;
     }
+
+    // ----- Uploads from a post (1.4.5) ----------------------------------------
+    // A page that edits a post sets BasehimMedia.post = { id: function, label }
+    // (the post editor does). Uploads made before a new post's first save have
+    // no post id yet: they are remembered here and filed under the post by
+    // media.attach once it has one (on 'bh:post-saved').
+    var pendingUploads = [];
+    function postContext() {
+        var p = window.BasehimMedia && window.BasehimMedia.post;
+        return p && typeof p === 'object' ? p : null;
+    }
+    function currentPostId() {
+        var p = postContext();
+        if (!p) return 0;
+        var id = typeof p.id === 'function' ? p.id() : p.id;
+        id = parseInt(id, 10);
+        return id > 0 ? id : 0;
+    }
+    function rememberUpload(item) {
+        if (!item || !item.id || !postContext()) return;
+        if (item.post_id || currentPostId()) return;
+        if (pendingUploads.indexOf(String(item.id)) === -1) pendingUploads.push(String(item.id));
+    }
+    // A full form save (Publish on a new post) carries them in the form.
+    document.addEventListener('submit', function (e) {
+        var f = e.target && e.target.querySelector && e.target.querySelector('input[data-bh-media-attach]');
+        if (f && pendingUploads.length) f.value = pendingUploads.slice(0, 200).join(',');
+    }, true);
+    document.addEventListener('bh:post-saved', function (e) {
+        var id = e.detail && parseInt(e.detail.id, 10);
+        if (!id || !pendingUploads.length || !window.Basehim || !window.Basehim.ajax) return;
+        var ids = pendingUploads.slice();
+        window.Basehim.ajax.request('media.attach', { post_id: id, ids: ids.join(',') }).then(function () {
+            pendingUploads = pendingUploads.filter(function (x) { return ids.indexOf(x) === -1; });
+        }).catch(function () { /* the files stay in the library either way */ });
+    });
 
     // At most three uploads at a time through the gateway, so dropping a
     // folder of photos stays within its rate limits; one that is still
@@ -414,6 +455,15 @@
         // it holds (1.2.99, BH-103): a logo field's list is images only.
         var allLabel = allowed.length && allowed.every(function (k) { return k === 'image' || k === 'svg'; })
             ? 'All images' : (allowed.length ? 'All allowed types' : TYPE_LABELS.all);
+        // "Uploaded to this post" (1.4.5): on a page that edits a post, once it
+        // has uploads (saved under its id, or made before its first save).
+        var postCtx = postContext();
+        var postWord = postCtx && typeof postCtx.label === 'string' && /^[\w \-]{1,40}$/.test(postCtx.label) ? postCtx.label.toLowerCase() : 'post';
+        var scopeSelect = postCtx && (currentPostId() || pendingUploads.length)
+            ? '<select class="nm-select nm-scope" aria-label="Show">' +
+                '<option value="all">All media</option>' +
+                '<option value="post"' + (opts.scope === 'post' ? ' selected' : '') + ' title="Media uploaded via this ' + escapeHtml(postWord) + '">This ' + escapeHtml(postWord) + '\'s uploads</option></select>'
+            : '';
         var typeSelect = typeChoices.length > 1
             ? '<select class="nm-select nm-type" aria-label="File type"><option value="all">' + escapeHtml(allLabel) + '</option>' +
                 typeChoices.map(function (k) { return '<option value="' + k + '">' + escapeHtml(TYPE_LABELS[k]) + '</option>'; }).join('') + '</select>'
@@ -430,7 +480,7 @@
                     '<div class="nm-searchwrap">' + BasehimIcon('magnifying-glass', 'w-4 h-4') +
                         '<input type="search" placeholder="Search media" class="nm-search" aria-label="Search media" autocomplete="off">' +
                     '</div>' +
-                    typeSelect +
+                    scopeSelect + typeSelect +
                     '<select class="nm-select nm-month" aria-label="Date uploaded"><option value="all">All dates</option></select>' +
                     '<label class="nm-upload-btn">' + BasehimIcon('arrow-up-tray', 'w-4 h-4') + '<span>Upload</span><input type="file" class="nm-upload"' + (multiple ? ' multiple' : '') + acceptAttr(allowed) + '></label>' +
                 '</div>' +
@@ -469,6 +519,7 @@
         var search   = modal.querySelector('.nm-search');
         var typeSel  = modal.querySelector('.nm-type');
         var monthSel = modal.querySelector('.nm-month');
+        var scopeSel = modal.querySelector('.nm-scope');
         var fileIn   = modal.querySelector('.nm-upload');
         var progress = modal.querySelector('.nm-progress');
         var details  = modal.querySelector('.nm-details');
@@ -479,7 +530,7 @@
         var saveMsg  = modal.querySelector('.nm-savestate');
 
         // ---- state ----
-        var q = { search: '', type: 'all', month: 'all' };
+        var q = { search: '', type: 'all', month: 'all', scope: scopeSel ? scopeSel.value : 'all' };
         var page = 0, hasMore = false, total = 0;
         var loading = false;       // a request is in flight: Load More waits for it
         var seq = 0;               // bumps on every new search/filter; older answers are dropped
@@ -664,11 +715,12 @@
                 r.addEventListener('click', function () { loadPage(page === 0, page > 0); });
                 moreBox.appendChild(r);
             } else if (state === 'empty') {
-                moreBox.innerHTML = '<div class="nm-empty">' + BasehimIcon(msg ? 'magnifying-glass' : 'folder-open', 'w-4 h-4') +
-                    '<p>' + (msg ? 'No files match your search or filters.' : 'No files here yet. Upload one to get started.') + '</p></div>';
+                moreBox.innerHTML = '<div class="nm-empty">' + BasehimIcon(msg && msg !== 'post' ? 'magnifying-glass' : 'folder-open', 'w-4 h-4') +
+                    '<p>' + (msg === 'post' ? 'Nothing has been uploaded to this ' + escapeHtml(postWord) + ' yet.'
+                        : (msg ? 'No files match your search or filters.' : 'No files here yet. Upload one to get started.')) + '</p></div>';
             }
         }
-        function filtered() { return q.search !== '' || q.type !== 'all' || q.month !== 'all'; }
+        function filtered() { return q.search !== '' || q.type !== 'all' || q.month !== 'all' || q.scope !== 'all'; }
         function updateStatus() {
             var n = Object.keys(shown).length;
             var sel = chosen.length ? ' · ' + chosen.length + ' selected' : '';
@@ -701,6 +753,12 @@
             if (q.type !== 'all') params.type = q.type;
             if (q.month !== 'all') params.month = q.month;
             if (q.search) params.q = q.search;
+            if (q.scope === 'post') {
+                var pid = currentPostId();
+                if (pid) params.post_id = pid;
+                if (pendingUploads.length) params.ids = pendingUploads.join(',');
+                if (!pid && !pendingUploads.length) params.ids = '0';
+            }
             if (!monthsLoaded && page === 0) params.months = 1;
             window.Basehim.ajax.get('media.list', params).then(function (d) {
                 if (my !== seq || !me.parentNode) return;       // stale, or the picker closed
@@ -712,7 +770,7 @@
                 hasMore = meta.has_more != null ? !!meta.has_more : page < (meta.last_page || 1);
                 if (d.months && !monthsLoaded) fillMonths(d.months);
                 var firstNew = addItems(d.data || [], false);
-                if (!Object.keys(shown).length) renderMore('empty', filtered());
+                if (!Object.keys(shown).length) renderMore('empty', q.scope === 'post' && !q.search && q.type === 'all' && q.month === 'all' ? 'post' : filtered());
                 else if (hasMore) renderMore('more');
                 // The end of a list that needed Load More says so; a short list needs no footer.
                 else renderMore('end', page > 1 ? 'All ' + total + ' files are shown.' : '');
@@ -749,6 +807,7 @@
         });
         if (typeSel) typeSel.addEventListener('change', function () { q.type = typeSel.value; loadPage(true); });
         monthSel.addEventListener('change', function () { q.month = monthSel.value; loadPage(true); });
+        if (scopeSel) scopeSel.addEventListener('change', function () { q.scope = scopeSel.value; loadPage(true); });
 
         // ---- upload inside the picker ----
         fileIn.addEventListener('change', function (e) {

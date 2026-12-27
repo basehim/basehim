@@ -282,6 +282,7 @@ class PostController extends Controller
         }
         $this->settleNewTags($request, $id, (string) ($data['status'] ?? 'draft'));
         $fieldNote = $this->saveFields($request, $id);
+        $this->attachUploads($request, $id);
 
         $report = $posts->htmlReport();
         $saved = $posts->find($id) ?? [];
@@ -571,6 +572,22 @@ class PostController extends Controller
      * flash says which fields need attention.
      */
     /** @return null|array{0:string,1:string} a flash to show instead of "saved" */
+    /**
+     * Files uploaded on the editor before this post's first save, filed under
+     * it (1.4.5): the form's `media_attach` list, the user's own recent files
+     * that aren't under a post yet. A slip here never fails the save.
+     */
+    private function attachUploads(Request $request, int $id): void
+    {
+        $list = (string) ($request->input('media_attach') ?? '');
+        if ($list === '' || !preg_match('/^[0-9,]{1,2000}$/', $list)) return;
+        try {
+            $media = $this->app->make(\App\Services\MediaService::class);
+            if (\App\Services\MediaService::postForUpload($this->user(), $id) === null) return;
+            $media->attachToPost(explode(',', $list), $id, (int) ($this->userId() ?? 0));
+        } catch (\Throwable) {}
+    }
+
     private function saveFields(Request $request, int $id): ?array
     {
         if ($request->input('_fields') === null) return null;

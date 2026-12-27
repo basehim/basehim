@@ -65,7 +65,8 @@ class MediaApi extends Resource
      * media.upload.* filters with context 'app:{slug}' unless $context says
      * otherwise. The upload is moved into the library.
      *
-     * $meta: title, alt_text (or alt), caption, name_hint.
+     * $meta: title, alt_text (or alt), caption, name_hint, post_id (1.4.5:
+     * the post it belongs to; kept when that post exists).
      *
      * @return array|null the new media row; null with lastError() on refusal
      */
@@ -236,6 +237,19 @@ class MediaApi extends Resource
                 $meta['alt_text'] = (string) $meta['alt'];
             }
             unset($meta['alt']);
+        }
+        // 1.4.5: 'post_id' files the upload under a post or page, as the post
+        // editor does. Kept only when that post exists and isn't in the trash.
+        if (array_key_exists('post_id', $meta)) {
+            $id = is_numeric($meta['post_id']) ? (int) $meta['post_id'] : 0;
+            $ok = false;
+            if ($id > 0) {
+                try {
+                    $ok = (bool) \App\Core\Application::getInstance()->make(\App\Core\Database::class)
+                        ->selectOne('SELECT id FROM {posts} WHERE id = :id AND deleted_at IS NULL', ['id' => $id]);
+                } catch (\Throwable) {}
+            }
+            if ($ok) $meta['post_id'] = $id; else unset($meta['post_id']);
         }
         return $meta;
     }

@@ -39,6 +39,8 @@ final class MediaActions
         $config = \App\Core\Application::getInstance()->make(\App\Core\Config::class);
         $meta = array_intersect_key($ctx->all(), ['title' => 1, 'alt_text' => 1, 'caption' => 1, 'name_hint' => 1]);
         $meta['context'] = (string) ($ctx->input('context') ?? 'library');
+        // The post editor files its uploads under the post (1.4.5).
+        if (($post = MediaService::postForUpload($ctx->user(), $ctx->input('post_id'))) !== null) $meta['post_id'] = $post;
         if (isset($meta['title'])) $meta['title'] = mb_substr((string) $meta['title'], 0, 255);
         try {
             $allowed = $this->media->allowedTypes((array) $config->get('cms.media.allowed_types', []));
@@ -124,7 +126,30 @@ final class MediaActions
             $filters['from'] = $b['from'];
             $filters['to'] = $b['to'];
         }
+        // "Uploaded to this post" (1.4.5).
+        if (!empty($in['post_id'])) $filters['post_id'] = (int) $in['post_id'];
+        $ids = trim((string) ($in['ids'] ?? ''));
+        if ($ids !== '') {
+            $list = array_values(array_unique(array_filter(array_map('intval', explode(',', $ids)), static fn($i) => $i > 0)));
+            // An empty or junk list must not widen the filter to everything.
+            $filters['ids'] = $list ?: [0];
+        }
         return $filters;
+    }
+
+    /**
+     * media.attach (1.4.5) — file a new post's uploads under it once it has
+     * an id (its first save). Only the user's own recent files that aren't
+     * under a post yet, and only a post they may edit.
+     */
+    public function attach(AjaxContext $ctx): array
+    {
+        $post = MediaService::postForUpload($ctx->user(), $ctx->input('post_id'));
+        if ($post === null) {
+            throw AjaxException::forbidden('You can\'t add files to that post.');
+        }
+        $ids = array_map('intval', explode(',', (string) $ctx->input('ids')));
+        return ['attached' => $this->media->attachToPost($ids, $post, (int) $ctx->userId())];
     }
 
     /**
@@ -146,7 +171,7 @@ final class MediaActions
         }
         if ($page <= 1) {
             // Each pill counts the same search and month, whatever its type.
-            $counts = $this->media->typeCounts($filters['search'] ?? null, array_intersect_key($filters, ['from' => 1, 'to' => 1]));
+            $counts = $this->media->typeCounts($filters['search'] ?? null, array_intersect_key($filters, ['from' => 1, 'to' => 1, 'post_id' => 1, 'ids' => 1]));
             if (isset($filters['allowed_types'])) {
                 // In a picker limited to some types, "All" means all of those.
                 $counts['all'] = array_sum(array_intersect_key($counts, array_flip($filters['allowed_types'])));

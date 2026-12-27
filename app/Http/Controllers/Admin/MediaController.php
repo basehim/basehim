@@ -159,6 +159,8 @@ class MediaController extends Controller
                 // 1.2.87: a hint for the media.upload.* filters; colon contexts are the server's own.
                 'context' => is_string($request->input('context')) && preg_match('/^[a-z][a-z0-9_-]{0,39}$/', (string) $request->input('context'))
                     ? (string) $request->input('context') : 'library',
+                // 1.4.5: the post it is uploaded from, when the uploader may edit it.
+                'post_id' => MediaService::postForUpload($this->user(), $request->input('post_id')),
             ]);
             if ($isAjax) {
                 // upload() returns the inserted row; decorate URL with base prefix

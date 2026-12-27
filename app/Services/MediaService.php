@@ -60,6 +60,49 @@ class MediaService
      * before 1.2.46; editing a description destroys nothing, so it does not
      * need the right to delete files. Deleting someone else's file still does.
      */
+    /**
+     * The post an upload may be filed under (1.4.5): $postId when that post
+     * exists, isn't in the trash and $user may edit it, else null. The post
+     * editor sends its post's id with every upload; anything else is ignored
+     * rather than refusing the file, so an upload never fails over it.
+     */
+    public static function postForUpload(?array $user, mixed $postId): ?int
+    {
+        $id = is_numeric($postId) ? (int) $postId : 0;
+        if ($user === null || $id <= 0) return null;
+        try {
+            $app = \App\Core\Application::getInstance();
+            $post = $app->make(\App\Core\Database::class)->selectOne(
+                'SELECT id, type, author_id FROM {posts} WHERE id = :id AND deleted_at IS NULL', ['id' => $id]);
+            if (!$post) return null;
+            return $app->make(\App\Services\PostEditorService::class)->canEdit($user, $post) ? $id : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * File uploads made before a new post's first save under that post
+     * (1.4.5). Only the user's own files, uploaded in the last day and not
+     * filed under a post yet; the caller has checked the post.
+     *
+     * @param list<int> $ids
+     * @return int how many were filed
+     */
+    public function attachToPost(array $ids, int $postId, int $userId): int
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn($i) => $i > 0)));
+        if ($ids === [] || $postId <= 0) return 0;
+        $ids = array_slice($ids, 0, 200);
+        $in = []; $params = ['p' => $postId, 'u' => $userId, 'since' => gmdate('Y-m-d H:i:s', time() - 86400)];
+        foreach ($ids as $i => $id) { $in[] = ':i' . $i; $params['i' . $i] = $id; }
+        return (int) \App\Core\Application::getInstance()->make(\App\Core\Database::class)->execute(
+            'UPDATE {media} SET post_id = :p WHERE id IN (' . implode(',', $in) . ')
+                AND post_id IS NULL AND author_id = :u AND created_at >= :since',
+            $params
+        );
+    }
+
     public static function userCanEdit(?array $user, array $item): bool
     {
         if ($user === null || empty($user['id'])) return false;
@@ -550,6 +593,9 @@ class MediaService
             'url' => '/uploads/' . $relPath,
             'sizes' => $sizes ? json_encode($sizes) : null,
         ];
+        // The post or page it was uploaded from (1.4.5): set only by callers
+        // that checked the uploader may edit that post (postForUpload()).
+        if (isset($meta['post_id']) && (int) $meta['post_id'] > 0) $row['post_id'] = (int) $meta['post_id'];
 
         // media.upload.row (1.2.87): the descriptive fields only (title, alt
         // text, caption, description). Everything that describes the file

@@ -148,6 +148,8 @@ echo \App\Core\Http\HeadStyles::add($base . '/admin/assets/css/block-editor.css?
 
 <form method="POST" action="<?= htmlspecialchars($action) ?>" id="bh-post-form" data-bh-post-form>
 <input type="hidden" name="_csrf" value="<?= htmlspecialchars($csrf) ?>">
+<?php // 1.4.5: uploads made before a new post's first save, filed under it when the form saves it (media.js fills this). ?>
+<input type="hidden" name="media_attach" value="" data-bh-media-attach>
 
 <div class="bhe-root has-sidebar<?= $isBlocks ? '' : ' is-code-mode' ?>" id="bhe-root" data-bh-draw>
     <header class="bhe-header" id="bhe-header" role="region" aria-label="Editor top bar">
@@ -624,6 +626,17 @@ echo \App\Core\Http\HeadStyles::add($base . '/admin/assets/css/block-editor.css?
         BasehimMedia.nameHint = function () {
             var t = document.querySelector('textarea[name="title"]');
             return t ? t.value.trim() : '';
+        };
+        // Uploads from this screen are filed under the post (1.4.5), so the
+        // media picker can show "Uploaded to this post" to put one back. A new
+        // post gets its id at its first save; uploads before then are filed
+        // then (media.js listens for bh:post-saved).
+        BasehimMedia.post = {
+            id: function () {
+                var c = window.BasehimEditorConfig;
+                return (c && c.postId) || <?= $isEdit ? (int) $post['id'] : 0 ?>;
+            },
+            label: <?= json_encode(strtolower((string) ($typeLabel ?? 'post')), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
         };
     }
     if (!idInput) return;
