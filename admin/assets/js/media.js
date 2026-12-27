@@ -132,8 +132,11 @@
         if (context) d.context = context;
         // The post or page being edited (1.4.5): the server files the upload
         // under it, and the picker can show "Uploaded to this post" later.
-        var pid = opts.post_id != null ? opts.post_id : currentPostId();
-        if (pid) d.post_id = String(pid);
+        // Sent as a number (1.4.6, BH-DEC-18): media.upload declares post_id an
+        // int and a JSON "12" is refused, which failed every upload from a saved
+        // post with "Some fields are not valid.". A caller's "12" is accepted.
+        var pid = parseInt(opts.post_id != null ? opts.post_id : currentPostId(), 10);
+        if (pid > 0) d.post_id = pid;
         return d;
     }
 

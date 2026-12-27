@@ -41,7 +41,8 @@ test('1.4.5: the media list filters by post and by ids, and an empty id list mat
 test('1.4.5: the editor files uploads under the post; the draft save leaves the field to media.js (BH-DEC-17)', function () {
     $root = dirname(__DIR__, 2);
     $media = (string) file_get_contents($root . '/admin/assets/js/media.js');
-    assert_contains('d.post_id = String(pid)', $media);
+    // 1.4.6 (BH-DEC-18): sent as a number; the string form was refused by media.upload's int rule.
+    assert_contains('if (pid > 0) d.post_id = pid;', $media);
     assert_contains("'media.attach'", $media);
     assert_contains('nm-scope', $media);
     assert_contains("if (k === 'media_attach') return;", (string) file_get_contents($root . '/admin/assets/js/block-editor.js'));

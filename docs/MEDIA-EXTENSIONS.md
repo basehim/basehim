@@ -268,7 +268,7 @@ resolves with `{ success: true, data: item }`.
 |---|---|
 | `title`, `alt_text`, `caption`, `name_hint` | As before. |
 | `context` | Where the upload starts (`'editor'`), for the server's filters. |
-| `post_id` | The post or page the upload belongs to (1.4.5). Defaults to `BasehimMedia.post`'s id. Ignored unless the uploader may edit that post. |
+| `post_id` | The post or page the upload belongs to (1.4.5). Defaults to `BasehimMedia.post`'s id. A number or a numeric string (`'12'` from a `data-` attribute is fine); from 1.4.6 it is always sent as a number, and anything that isn't a positive number is left out. Ignored unless the uploader may edit that post. |
 | `onProgress(percent)` | |
 | `onStatus(text)` | A note from an upload filter, shown under the progress row. |
 | `signal` | An `AbortSignal` that cancels the upload. |

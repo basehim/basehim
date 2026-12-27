@@ -297,6 +297,10 @@ nobody declared, at every level, which is what stops a client adding
   `array` (a list; needs `items`), `object` (named `fields`), `map` (1.4.3:
   keys that are data; needs `items`). JSON types are
   strict: `"5"` is not an int, `5.0` is not an int, `"true"` is not a bool.
+  This holds for uploads too: a multipart request's `data` field is the same
+  JSON object, so convert ids you read from the page (`dataset`, inputs) with
+  `parseInt()` before sending them (1.4.6, BH-DEC-18). Only GET query strings,
+  where everything is text, turn digits into ints.
 - **Modifiers**: `required` (present, not `null`, not `""`), `nullable`,
   `min`/`max` (characters for strings, items for arrays, value for numbers),
   `in:a,b,c`, `email`, `url` (http and https only — not `javascript:`),
